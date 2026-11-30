@@ -8,10 +8,12 @@ a database writer and a Batch API mode.
 >
 > - **Built:** core types (`models/`, `interfaces.py`, `errors.py`), plug registries with planned stubs
 >   (`plugins.py`), config compiler and response schema (`job/`), SQLite manifest (`manifest/`), images
->   adapter, `Scanner`, `Pipeline` facade with `scan` / `status`, CLI `scan`, `status`, `not-included`.
-> - **Designed, not built yet (M1):** `RunPlanner`, `Orchestrator`, `ChunkWorker` and its actions,
->   `RetryPolicy`, OpenAI / dry-run / fake providers, checks, CSV / JSON exporters, markdown report and cost
->   estimate, CLI `sample`, `run`, `export`.
+>   adapter, `Scanner`; the run engine — `RunPlanner`, `Orchestrator`, `ChunkWorker` with its seven actions,
+>   `RetryPolicy` with shrinking retry rounds, fake and dry-run providers; `Pipeline` facade with `scan`,
+>   `sample`, `run`, `status`; CLI `scan`, `status`, `not-included`.
+> - **Designed, not built yet (M1):** OpenAI provider, checks (the `RunChecks` action runs with an empty
+>   check set until then), CSV / JSON exporters, markdown report and cost estimate, CLI `sample`, `run`,
+>   `export`.
 > - **Planned for later milestones:** run `pileorder not-included`.
 
 ## 0. Idea: frame first, clay second, face last
@@ -189,9 +191,14 @@ ChunkAction       name: str
   7. `SplitUsage` — tokens per unit
   Steps 1–2 are "before the call", 4–7 "after the call" — Batch mode (M4) reuses both halves around
   submit / ingest.
-- `RetryPolicy` — `next(outcome, attempts) -> requeue[unit_ids], give_up[unit_id → reason]`.
-  M1: requeue only missing/invalid units until `max_attempts`. Halving a failing chunk down to 1 — same
-  interface, filled when needed.
+- `RetryPolicy` — `decide(outcome, attempts) -> requeue[unit_ids], give_up[unit_id → reason]`.
+  Requeues only missing / invalid units until `max_attempts`; units that cannot be loaded give up at once.
+  Retries run in **rounds**: round 1 is the plan, each next round cuts the units to retry into requests of
+  half the previous size (`chunk_size >> (round − 1)`, never below 1). A poison unit that breaks every request
+  it is in ends up alone and fails on its own; its neighbours finish in the smaller requests.
+- Error classes inside a run: a broken item → that unit retries; a broken response (refusal, unparseable or
+  empty content, transient error still failing after the SDK's retries) → the units of that request retry;
+  a non-transient provider error (bad key, unknown model) → the run stops, units stay `pending`.
 
 ### `providers/`
 - `openai.py` (M1) — `AsyncOpenAI`, strict `response_format`, SDK retries honouring `retry-after`,
@@ -236,8 +243,10 @@ Maps `PileorderError`s to clean messages and exit codes; never prints a tracebac
 2. `scan` → manifest has every unit, duplicates linked, skipped with reasons.
 3. `sample --n 30` → `store.reset_sample()` → `RunPlanner(mode=sample)` → `Orchestrator.execute(plan)` →
    `ReportBuilder` → `report.md`. Repeat freely after editing the config (no `--force`).
-4. `run` → if `JobSpec.semantic_hash` ≠ hash of existing **full** results → stop, ask for `--force`.
-   Sample results are reused only if their hash equals the current one.
+4. `run` → if `JobSpec.semantic_hash` ≠ hash of existing **full** results → stop, ask for `--force`
+   (`--force` processes those units again with the new config, so the output never mixes two configs).
+   Sample results are reused only if their hash equals the current one; reused ones become part of the full
+   run, so a later `sample` never resets them.
 5. Each finished chunk: one transaction → done units written, results copied to duplicates, missing ones
    requeued or marked `failed`.
 6. `export` → files in `output.dir`; `status` any time.
@@ -258,7 +267,7 @@ not `output`, `concurrency`, input paths.
 | HTML report with thumbnails | `report/renderers/html.py` | M1.5 |
 | `init` scaffold | `cli` + `app.init()` + packaged example | M3 |
 | Re-run on new files | already works: `scan` + `run` take only `pending` | M1 (documented in M3) |
-| Poison-unit isolation (halving) | `RetryPolicy` | when first needed |
+| Poison-unit isolation (halving) | `RetryPolicy` retry rounds | M1 (built) |
 | Accuracy vs gold file (`eval`) | `report/eval.py` + CLI command | optional, strong for README |
 | Second provider | `providers/anthropic.py` | after M3 |
 | Batch API (half price) | `providers/batch` + `BatchOrchestrator` reusing worker halves; status `submitted` | M4 |
@@ -298,7 +307,7 @@ providers; CSV / JSON export with `needs_review`; markdown report with measured 
 CLI `scan / sample / run / status / export`; tests for the failure cases (missing / duplicated ids, invalid JSON, refusal, 429, a poison unit, resume after a kill); the scale rules
 of §12 (indexes, bounded consumers, streaming export, scan cache, seeded sample); README with demo.
 
-**Stubbed (registered, fail fast):** pdf, csv rows, grouping (folder / regex), path hint / path fields, review sheet, db, html report, init, halving, eval,
+**Stubbed (registered, fail fast):** pdf, csv rows, grouping (folder / regex), path hint / path fields, review sheet, db, html report, init, eval,
 anthropic, batch.
 
 **Done when:** a clean clone + `uv tool install` + an API key runs the demo `sample → run → export`;
@@ -317,7 +326,7 @@ killing `run` mid-way and re-running processes nothing twice; tests green withou
 Notation: N units, C `chunk_size`, K `concurrency`, E enum list size, F fields.
 
 **Where the cost really is — the model.** Requests ≈ ⌈N/C⌉ × (1 + retry share); retries are bounded by
-`max_attempts`, halving adds ≈ 2·log₂C requests per poison unit. Tokens ≈ (N/C) × prefix + N × per-unit.
+`max_attempts`; with shrinking retry rounds a poison unit costs at most `max_attempts − 1` extra small requests. Tokens ≈ (N/C) × prefix + N × per-unit.
 A long enum list in the instructions costs O(E) tokens **per request** — prompt caching and a larger C
 amortise it; the sample report shows the prefix share so the client sees where the price comes from.
 

@@ -12,10 +12,16 @@ from pathlib import Path
 from types import TracebackType
 
 from pileorder.errors import ManifestError
-from pileorder.models import UnitStatus
+from pileorder.models import CheckFailure, ChunkOutcome, RunMode, Unit, UnitStatus
 
 SCHEMA_VERSION = 1
 MISSING_REASON = "no longer found on disk"
+MISSING_FROM_RESPONSE = "missing from the model response"
+_SQL_BATCH = 500  # ids per `IN (...)`; below SQLite's parameter limit
+_CLEARED = (
+    "result_json = NULL, check_failures_json = NULL, needs_review = 0, input_tokens = 0, output_tokens = 0, "
+    "run_id = NULL, run_mode = NULL, config_hash = NULL, error = NULL"
+)
 
 
 @dataclass(frozen=True)
@@ -27,6 +33,33 @@ class KnownItem:
     content_hash: str | None
     status: str
     error: str | None
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """A unit the planner may put into a request: its id and how many images it carries."""
+
+    id: str
+    images: int
+
+
+@dataclass(frozen=True)
+class ItemRow:
+    """One manifest row as stored — for tests, diagnostics and exporters."""
+
+    id: str
+    status: str
+    attempts: int
+    result: dict | None
+    error: str | None
+    check_failures: list | None
+    needs_review: bool
+    input_tokens: int
+    output_tokens: int
+    run_id: int | None
+    run_mode: str | None
+    config_hash: str | None
+    duplicate_of: str | None
 
 
 @dataclass(frozen=True)
@@ -153,6 +186,190 @@ class ManifestStore:
         )
         return cur.rowcount
 
+    # --- run: planning ----------------------------------------------------------------------------------
+
+    def sample_candidates(self) -> list[Candidate]:
+        """Canonical units a sample may pick: pending ones (call `reset_sample` first). Sorted by id."""
+        return self._candidates("status = 'pending'", ())
+
+    def full_candidates(self, config_hash: str, *, retry_failed: bool, force: bool) -> list[Candidate]:
+        """Canonical units a full run must process, sorted by id.
+
+        Pending units; sample results made with another config; failed units with `retry_failed`; full results
+        made with another config with `force`.
+        """
+        where = """
+            status = 'pending'
+            OR (status = 'done' AND run_mode = 'sample' AND config_hash IS NOT ?)
+            OR (? AND status = 'failed')
+            OR (? AND status = 'done' AND run_mode = 'full' AND config_hash IS NOT ?)
+        """
+        return self._candidates(f"({where})", (config_hash, int(retry_failed), int(force), config_hash))
+
+    def _candidates(self, where: str, params: tuple) -> list[Candidate]:
+        rows = self._conn.execute(
+            f"""
+            SELECT id, json_array_length(source) FROM items
+            WHERE duplicate_of IS NULL AND {where}
+            ORDER BY id
+            """,
+            params,
+        )
+        return [Candidate(r[0], r[1] or 1) for r in rows]
+
+    def stale_full_count(self, config_hash: str) -> int:
+        """Units whose full-run result was produced by a different config."""
+        return self._conn.execute(
+            "SELECT COUNT(*) FROM items WHERE status = 'done' AND run_mode = 'full' AND config_hash IS NOT ?",
+            (config_hash,),
+        ).fetchone()[0]
+
+    def reset_sample(self) -> int:
+        """Return the previous sample's units to pending (results cleared). Full-run results are untouched."""
+        with self._conn:
+            cur = self._conn.execute(
+                f"""
+                UPDATE items SET {_CLEARED}, status = 'pending', attempts = 0, updated_at = ?
+                WHERE run_mode = 'sample' AND status IN ('done', 'failed')
+                """,
+                (_now(),),
+            )
+        return cur.rowcount
+
+    def adopt_sample(self, config_hash: str) -> int:
+        """Sample results made with the current config become part of the full run (and survive `sample`)."""
+        with self._conn:
+            cur = self._conn.execute(
+                "UPDATE items SET run_mode = 'full' WHERE run_mode = 'sample' AND status = 'done' AND config_hash = ?",
+                (config_hash,),
+            )
+        return cur.rowcount
+
+    def units(self, ids: list[str] | tuple[str, ...]) -> list[Unit]:
+        """Load units by id, in the given order."""
+        found: dict[str, Unit] = {}
+        for start in range(0, len(ids), _SQL_BATCH):
+            part = ids[start : start + _SQL_BATCH]
+            marks = ",".join("?" * len(part))
+            rows = self._conn.execute(
+                f"SELECT id, source, kind, content_hash, duplicate_of FROM items WHERE id IN ({marks})", part
+            )
+            for r in rows:
+                found[r[0]] = Unit(r[0], tuple(Path(p) for p in json.loads(r[1])), r[2], r[3] or "", r[4])
+        missing = [i for i in ids if i not in found]
+        if missing:
+            raise ManifestError(f"units not in the manifest: {', '.join(missing[:5])}")
+        return [found[i] for i in ids]
+
+    # --- run: writing -----------------------------------------------------------------------------------
+
+    def begin_run(self, mode: RunMode, config_hash: str) -> int:
+        with self._conn:
+            cur = self._conn.execute(
+                "INSERT INTO runs (mode, config_hash, started_at) VALUES (?, ?, ?)", (mode.value, config_hash, _now())
+            )
+        assert cur.lastrowid is not None
+        return cur.lastrowid
+
+    def finish_run(
+        self, run_id: int, *, done: int, failed: int, needs_review: int, input_tokens: int, output_tokens: int
+    ) -> None:
+        with self._conn:
+            self._conn.execute(
+                """
+                UPDATE runs SET finished_at = ?, done = ?, failed = ?, needs_review = ?, input_tokens = ?,
+                                output_tokens = ?
+                WHERE run_id = ?
+                """,
+                (_now(), done, failed, needs_review, input_tokens, output_tokens, run_id),
+            )
+
+    def commit_chunk(
+        self,
+        outcome: ChunkOutcome,
+        *,
+        run_id: int,
+        mode: RunMode,
+        config_hash: str,
+        give_up: dict[str, str],
+    ) -> None:
+        """Write one chunk in a single transaction.
+
+        Every unit of the chunk gets `attempts + 1`. Done units get their result; units in `give_up` become
+        `failed` with the reason; the rest stay `pending` with the last error (the orchestrator retries them).
+        Final results are copied to the duplicates of these units.
+        """
+        now = _now()
+        done_ids = [r.unit_id for r in outcome.done]
+        retry_errors = {**{i: MISSING_FROM_RESPONSE for i in outcome.missing_ids}, **outcome.invalid}
+        with self._conn:
+            self._conn.executemany(
+                """
+                UPDATE items SET status = 'done', attempts = attempts + 1, result_json = ?, error = NULL,
+                    check_failures_json = ?, needs_review = ?, input_tokens = ?, output_tokens = ?, run_id = ?,
+                    run_mode = ?, config_hash = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    (
+                        json.dumps(dict(r.values), ensure_ascii=False),
+                        json.dumps([_failure(f) for f in r.check_failures], ensure_ascii=False)
+                        if r.check_failures
+                        else None,
+                        int(r.needs_review),
+                        r.usage.input_tokens,
+                        r.usage.output_tokens,
+                        run_id,
+                        mode.value,
+                        config_hash,
+                        now,
+                        r.unit_id,
+                    )
+                    for r in outcome.done
+                ),
+            )
+            self._conn.executemany(
+                """
+                UPDATE items SET status = 'failed', attempts = attempts + 1, error = ?, result_json = NULL,
+                    check_failures_json = NULL, needs_review = 0, input_tokens = 0, output_tokens = 0, run_id = ?,
+                    run_mode = ?, config_hash = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    (reason, run_id, mode.value, config_hash, now, unit_id)
+                    for unit_id, reason in give_up.items()
+                ),
+            )
+            self._conn.executemany(
+                "UPDATE items SET attempts = attempts + 1, error = ?, updated_at = ? WHERE id = ?",
+                ((reason, now, unit_id) for unit_id, reason in retry_errors.items() if unit_id not in give_up),
+            )
+            self._copy_to_duplicates([*done_ids, *give_up])
+
+    def sync_duplicates(self) -> int:
+        """Give pending duplicates the final result of their canonical unit (e.g. found by a later scan)."""
+        with self._conn:
+            return self._copy_to_duplicates(None)
+
+    def _copy_to_duplicates(self, canonical_ids: list[str] | None) -> int:
+        sql = """
+            UPDATE items SET status = c.status, result_json = c.result_json, error = c.error,
+                check_failures_json = c.check_failures_json, needs_review = c.needs_review, input_tokens = 0,
+                output_tokens = 0, run_id = c.run_id, run_mode = c.run_mode, config_hash = c.config_hash,
+                updated_at = c.updated_at
+            FROM items AS c
+            WHERE items.duplicate_of = c.id AND c.status IN ('done', 'failed') AND items.status != 'skipped'
+        """
+        if canonical_ids is None:
+            return self._conn.execute(sql + " AND items.status = 'pending'").rowcount
+        total = 0
+        for start in range(0, len(canonical_ids), _SQL_BATCH):
+            part = canonical_ids[start : start + _SQL_BATCH]
+            if part:
+                marks = ",".join("?" * len(part))
+                total += self._conn.execute(sql + f" AND c.id IN ({marks})", part).rowcount
+        return total
+
     # --- reading ----------------------------------------------------------------------------------------
 
     def stats(self) -> dict[str, int]:
@@ -175,6 +392,33 @@ class ManifestStore:
         rows = self._conn.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'items'")
         return {r[0] for r in rows}
 
+    def item(self, unit_id: str) -> ItemRow:
+        row = self._conn.execute(
+            """
+            SELECT id, status, attempts, result_json, error, check_failures_json, needs_review, input_tokens,
+                   output_tokens, run_id, run_mode, config_hash, duplicate_of
+            FROM items WHERE id = ?
+            """,
+            (unit_id,),
+        ).fetchone()
+        if row is None:
+            raise KeyError(unit_id)
+        return ItemRow(
+            id=row[0],
+            status=row[1],
+            attempts=row[2],
+            result=json.loads(row[3]) if row[3] else None,
+            error=row[4],
+            check_failures=json.loads(row[5]) if row[5] else None,
+            needs_review=bool(row[6]),
+            input_tokens=row[7],
+            output_tokens=row[8],
+            run_id=row[9],
+            run_mode=row[10],
+            config_hash=row[11],
+            duplicate_of=row[12],
+        )
+
     def get_status(self, unit_id: str) -> tuple[str, str | None, str | None]:
         """(status, error, duplicate_of) of one unit — for tests and diagnostics."""
         row = self._conn.execute("SELECT status, error, duplicate_of FROM items WHERE id = ?", (unit_id,)).fetchone()
@@ -185,3 +429,7 @@ class ManifestStore:
 
 def _sources(r: ScanRow) -> str:
     return json.dumps([str(p) for p in r.sources])
+
+
+def _failure(f: CheckFailure) -> dict:
+    return {"field": f.field, "value": f.value, "reason": f.reason, "suggestion": f.suggestion}
