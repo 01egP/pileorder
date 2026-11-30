@@ -1,0 +1,182 @@
+"""Raw config → one frozen `JobSpec`: enum lists loaded, schema built, paths resolved, hash taken."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any
+
+from pileorder.errors import ConfigError
+from pileorder.job.loader import load_raw
+from pileorder.job.raw_models import RawField, RawJob
+from pileorder.job.schema_builder import build_response_schema
+from pileorder.models import (
+    BatchingSpec,
+    EnumSpec,
+    Example,
+    FieldSpec,
+    FieldType,
+    InputSpec,
+    JobSpec,
+    ModelSpec,
+    OutputSpec,
+)
+from pileorder.plugins import FEATURES
+
+_MB = 1024 * 1024
+
+
+class JobCompiler:
+    def compile_file(self, path: Path) -> JobSpec:
+        path = Path(path).resolve()
+        return self.compile(load_raw(path), path)
+
+    def compile(self, raw: RawJob, config_path: Path) -> JobSpec:
+        base = config_path.parent
+        self._reject_planned(raw)
+
+        fields = tuple(self._field(f, raw.model.enum_in_schema_max, base) for f in raw.fields)
+        spec = JobSpec(
+            job=raw.job,
+            config_path=config_path,
+            state_dir=_resolve(base, raw.state_dir),
+            input=InputSpec(
+                adapter=raw.input.adapter,
+                path=_resolve(base, raw.input.path),
+                extensions=tuple(raw.input.extensions),
+                max_file_bytes=int(raw.input.max_file_mb * _MB),
+            ),
+            model=ModelSpec(
+                provider=raw.model.provider,
+                name=raw.model.name,
+                image_max_side=raw.model.image_max_side,
+                temperature=raw.model.temperature,
+            ),
+            batching=BatchingSpec(
+                chunk_size=raw.batching.chunk_size,
+                concurrency=raw.batching.concurrency,
+                max_attempts=raw.batching.max_attempts,
+                max_images_per_request=raw.batching.max_images_per_request,
+            ),
+            output=OutputSpec(formats=tuple(dict.fromkeys(raw.output.formats)), dir=_resolve(base, raw.output.dir)),
+            instructions=raw.instructions.strip(),
+            fields=fields,
+            examples=tuple(Example(e.input_hint, MappingProxyType(dict(e.output))) for e in raw.examples),
+            response_schema=MappingProxyType(build_response_schema(fields)),
+            semantic_hash=semantic_hash(raw, fields),
+        )
+        return spec
+
+    @staticmethod
+    def _reject_planned(raw: RawJob) -> None:
+        if raw.input.group_by != "none":
+            FEATURES.reject_planned("group_by")
+        if raw.input.path_hint != "none":
+            FEATURES.reject_planned("path_hint")
+        if raw.input.path_fields:
+            FEATURES.reject_planned("path_fields")
+        if raw.batching.mode == "batch":
+            FEATURES.reject_planned("batch_mode")
+
+    @staticmethod
+    def _field(raw: RawField, enum_in_schema_max: int, base: Path) -> FieldSpec:
+        enum = None
+        if raw.type == "enum":
+            values = _load_enum_values(raw, base)
+            lookup: dict[str, str] = {}
+            for v in values:
+                key = v.casefold()
+                if key in lookup:
+                    raise ConfigError(
+                        f"field '{raw.name}': values '{lookup[key]}' and '{v}' differ only in case or spacing"
+                    )
+                lookup[key] = v
+            in_schema = {"yes": True, "no": False}.get(raw.in_schema, len(values) <= enum_in_schema_max)
+            enum = EnumSpec(
+                values=tuple(values),
+                escape_value=raw.escape_value,
+                in_schema=in_schema,
+                lookup=MappingProxyType(lookup),
+            )
+        return FieldSpec(
+            name=raw.name,
+            type=FieldType(raw.type),
+            required=raw.required,
+            description=raw.description,
+            max_words=raw.max_words,
+            max_items=raw.max_items,
+            max_length=raw.max_length,
+            pattern=re.compile(raw.regex) if raw.regex else None,
+            enum=enum,
+        )
+
+
+def _resolve(base: Path, value: str) -> Path:
+    p = Path(value).expanduser()
+    return p if p.is_absolute() else (base / p).resolve()
+
+
+def _load_enum_values(raw: RawField, base: Path) -> list[str]:
+    if raw.values is not None:
+        values = [v.strip() for v in raw.values]
+    else:
+        assert raw.values_file is not None
+        path = _resolve(base, raw.values_file)
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError as e:
+            raise ConfigError(f"field '{raw.name}': cannot read values_file {path}: {e.strerror}") from e
+        values = [line.strip() for line in text.splitlines()]
+        values = [v for v in values if v and not v.startswith("#")]
+    values = [v for v in values if v]
+    if not values:
+        raise ConfigError(f"field '{raw.name}': the list of values is empty")
+    return values
+
+
+def semantic_hash(raw: RawJob, fields: tuple[FieldSpec, ...]) -> str:
+    """Hash of everything that changes what the model returns.
+
+    Covers model, instructions, fields (with the loaded enum values, not the file path), examples,
+    grouping and path settings. Not covered: output, concurrency, chunking, input/state paths.
+    """
+    material: dict[str, Any] = {
+        "model": {
+            "provider": raw.model.provider,
+            "name": raw.model.name,
+            "image_max_side": raw.model.image_max_side,
+            "temperature": raw.model.temperature,
+        },
+        "instructions": raw.instructions.strip(),
+        "fields": [_field_material(f) for f in fields],
+        "examples": [{"input_hint": e.input_hint, "output": e.output} for e in raw.examples],
+        "input": {
+            "group_by": raw.input.group_by,
+            "group_regex": raw.input.group_regex,
+            "max_images_per_unit": raw.input.max_images_per_unit,
+            "path_hint": raw.input.path_hint,
+            "path_hint_depth": raw.input.path_hint_depth,
+            "path_fields": [pf.model_dump() for pf in raw.input.path_fields],
+        },
+    }
+    blob = json.dumps(material, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def _field_material(f: FieldSpec) -> dict[str, Any]:
+    return {
+        "name": f.name,
+        "type": f.type.value,
+        "required": f.required,
+        "description": f.description,
+        "max_words": f.max_words,
+        "max_items": f.max_items,
+        "max_length": f.max_length,
+        "regex": f.pattern.pattern if f.pattern else None,
+        "enum": None
+        if f.enum is None
+        else {"values": list(f.enum.values), "escape_value": f.enum.escape_value, "in_schema": f.enum.in_schema},
+    }

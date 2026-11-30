@@ -1,0 +1,144 @@
+"""Pydantic models mirroring the job YAML. Validation and friendly errors live here; nothing else does."""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+FIELD_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+RESERVED_FIELD_NAMES = {"id", "source", "needs_review", "status"}
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class RawCsvInput(_Strict):
+    id_column: str
+    text_columns: list[str] = []
+    image_url_column: str | None = None
+
+
+class RawPathField(_Strict):
+    field: str
+    regex: str
+
+
+class RawInput(_Strict):
+    adapter: str = "images"
+    path: str
+    extensions: list[str] = ["jpg", "jpeg", "png", "webp", "gif"]
+    max_file_mb: float = Field(20, gt=0)
+    # Planned (M2): accepted by the schema so the error names the milestone, not "unknown key".
+    group_by: Literal["none", "folder", "regex"] = "none"
+    group_regex: str | None = None
+    max_images_per_unit: int | None = Field(None, ge=1)
+    path_hint: Literal["none", "parents", "relative_path"] = "none"
+    path_hint_depth: int | None = Field(None, ge=1)
+    path_fields: list[RawPathField] = []
+    csv: RawCsvInput | None = None
+
+    @field_validator("extensions")
+    @classmethod
+    def _normalise_extensions(cls, v: list[str]) -> list[str]:
+        out = sorted({e.lower().lstrip(".") for e in v if e.strip()})
+        if not out:
+            raise ValueError("at least one extension is required")
+        return out
+
+
+class RawModel(_Strict):
+    provider: str = "openai"
+    name: str
+    image_max_side: int = Field(768, ge=64, le=4096)
+    temperature: float = Field(0, ge=0, le=2)
+    enum_in_schema_max: int = Field(100, ge=1, description="Longer enum lists are checked locally instead.")
+
+
+class RawBatching(_Strict):
+    chunk_size: int = Field(6, ge=1, le=100)
+    concurrency: int = Field(4, ge=1, le=64)
+    max_attempts: int = Field(3, ge=1, le=10)
+    max_images_per_request: int = Field(12, ge=1)
+    mode: Literal["realtime", "batch"] = "realtime"
+
+
+class RawField(_Strict):
+    name: str
+    type: Literal["string", "integer", "number", "boolean", "date", "enum", "list[string]"]
+    required: bool = False
+    description: str | None = None
+    max_words: int | None = Field(None, ge=1)
+    max_items: int | None = Field(None, ge=1)
+    max_length: int | None = Field(None, ge=1)
+    regex: str | None = None
+    values: list[str] | None = None
+    values_file: str | None = None
+    escape_value: str = "Other"
+    in_schema: Literal["auto", "yes", "no"] = "auto"
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        if not FIELD_NAME.match(v):
+            raise ValueError("use lowercase letters, digits and underscores, starting with a letter")
+        if v in RESERVED_FIELD_NAMES:
+            raise ValueError(f"'{v}' is reserved")
+        return v
+
+    @model_validator(mode="after")
+    def _consistent(self) -> RawField:
+        is_enum = self.type == "enum"
+        has_values = self.values is not None or self.values_file is not None
+        if is_enum and not has_values:
+            raise ValueError("an enum field needs `values` or `values_file`")
+        if is_enum and self.values is not None and self.values_file is not None:
+            raise ValueError("use either `values` or `values_file`, not both")
+        if not is_enum and has_values:
+            raise ValueError("`values` / `values_file` are only for enum fields")
+        if self.max_items is not None and self.type != "list[string]":
+            raise ValueError("`max_items` is only for list[string] fields")
+        if self.max_words is not None and self.type not in ("string", "list[string]"):
+            raise ValueError("`max_words` is only for string fields")
+        if self.regex is not None:
+            try:
+                re.compile(self.regex)
+            except re.error as e:
+                raise ValueError(f"invalid regex: {e}") from e
+        return self
+
+
+class RawExample(_Strict):
+    input_hint: str
+    output: dict[str, Any]
+
+
+class RawOutput(_Strict):
+    formats: list[Literal["csv", "json", "jsonl", "review", "db"]] = ["csv", "json"]
+    dir: str = "./out"
+
+
+class RawJob(_Strict):
+    job: str = Field(min_length=1)
+    input: RawInput
+    model: RawModel
+    batching: RawBatching = RawBatching()
+    instructions: str = Field(min_length=1)
+    fields: list[RawField] = Field(min_length=1)
+    examples: list[RawExample] = []
+    output: RawOutput = RawOutput()
+    state_dir: str = "./.pileorder"
+
+    @model_validator(mode="after")
+    def _cross_checks(self) -> RawJob:
+        names = [f.name for f in self.fields]
+        dupes = sorted({n for n in names if names.count(n) > 1})
+        if dupes:
+            raise ValueError(f"duplicate field names: {', '.join(dupes)}")
+        for i, ex in enumerate(self.examples):
+            unknown = sorted(set(ex.output) - set(names))
+            if unknown:
+                raise ValueError(f"examples[{i}].output has unknown fields: {', '.join(unknown)}")
+        return self

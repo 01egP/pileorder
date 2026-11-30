@@ -1,0 +1,112 @@
+"""The compiled job: what the engine receives instead of raw YAML."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from enum import Enum
+from pathlib import Path
+from typing import Any
+
+
+class FieldType(str, Enum):
+    STRING = "string"
+    INTEGER = "integer"
+    NUMBER = "number"
+    BOOLEAN = "boolean"
+    DATE = "date"
+    ENUM = "enum"
+    LIST_STRING = "list[string]"
+
+
+@dataclass(frozen=True)
+class EnumSpec:
+    """Allowed values of an enum field.
+
+    `in_schema` — a short list goes into the response schema (plus `escape_value`, so the model can say
+    "none of these"); a long list is sent as a plain string field and checked locally.
+    `lookup` maps the casefolded value to its canonical spelling (O(1) check).
+    """
+
+    values: tuple[str, ...]
+    escape_value: str
+    in_schema: bool
+    lookup: Mapping[str, str]
+
+
+@dataclass(frozen=True)
+class FieldSpec:
+    name: str
+    type: FieldType
+    required: bool = False
+    description: str | None = None
+    max_words: int | None = None
+    max_items: int | None = None
+    max_length: int | None = None
+    pattern: re.Pattern[str] | None = None
+    enum: EnumSpec | None = None
+
+
+@dataclass(frozen=True)
+class InputSpec:
+    adapter: str
+    path: Path
+    extensions: tuple[str, ...]
+    max_file_bytes: int
+
+
+@dataclass(frozen=True)
+class ModelSpec:
+    provider: str
+    name: str
+    image_max_side: int
+    temperature: float
+
+
+@dataclass(frozen=True)
+class BatchingSpec:
+    chunk_size: int
+    concurrency: int
+    max_attempts: int
+    max_images_per_request: int
+
+
+@dataclass(frozen=True)
+class OutputSpec:
+    formats: tuple[str, ...]
+    dir: Path
+
+
+@dataclass(frozen=True)
+class Example:
+    """A text-only few-shot example: a short hint of the input and the expected fields."""
+
+    input_hint: str
+    output: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class JobSpec:
+    job: str
+    config_path: Path
+    state_dir: Path
+    input: InputSpec
+    model: ModelSpec
+    batching: BatchingSpec
+    output: OutputSpec
+    instructions: str
+    fields: tuple[FieldSpec, ...]
+    examples: tuple[Example, ...] = ()
+    response_schema: Mapping[str, Any] = field(default_factory=dict)
+    semantic_hash: str = ""
+
+    @property
+    def manifest_path(self) -> Path:
+        return self.state_dir / "manifest.sqlite"
+
+    def field(self, name: str) -> FieldSpec:
+        for f in self.fields:
+            if f.name == name:
+                return f
+        raise KeyError(name)
