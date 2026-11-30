@@ -21,8 +21,9 @@ attributes, tags — and get back one checked row per image. Each job is a confi
 
 ## Not included yet
 
-Run `pileorder not-included` for the current list. Model calls, sample reports, export and the full run are
-the next stages.
+Run `pileorder not-included` for the current list. The run engine (planning, concurrent requests, retries,
+resume after a crash) is built and tested with a fake model; the OpenAI provider, field checks, the
+`sample` / `run` / `export` commands, the cost report and export are the next stage.
 
 ## Development
 
