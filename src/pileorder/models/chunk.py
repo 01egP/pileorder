@@ -44,7 +44,17 @@ class ProviderResponse:
     usage: Usage
     finish_reason: str | None = None
     refusal: str | None = None
+    error: str | None = None  # content could not be parsed (invalid JSON, empty content)
     latency_s: float = 0.0
+
+    @property
+    def problem(self) -> str | None:
+        """Why the whole response is unusable, or None."""
+        if self.refusal:
+            return f"model refused: {self.refusal}"
+        if self.error:
+            return self.error
+        return None
 
 
 @dataclass(frozen=True)
@@ -64,14 +74,23 @@ class ChunkOutcome:
     chunk_id: str
     done: tuple[UnitResult, ...] = ()
     missing_ids: tuple[str, ...] = ()
-    invalid: Mapping[str, str] = field(default_factory=dict)  # unit id -> reason
+    invalid: Mapping[str, str] = field(default_factory=dict)  # unit id -> reason; may be retried
+    failed: Mapping[str, str] = field(default_factory=dict)  # unit id -> reason; never retried (e.g. unreadable)
     usage: Usage = Usage()
     error: str | None = None
+    requested: bool = True  # False when no unit could be loaded and no request was sent
+
+    @property
+    def unit_ids(self) -> tuple[str, ...]:
+        return (
+            tuple(r.unit_id for r in self.done) + self.missing_ids + tuple(self.invalid) + tuple(self.failed)
+        )
 
     def summary(self) -> str:
         return (
             f"chunk {self.chunk_id}: {len(self.done)} done, {len(self.missing_ids)} missing, "
-            f"{len(self.invalid)} invalid" + (f", error: {self.error}" if self.error else "")
+            f"{len(self.invalid)} invalid, {len(self.failed)} failed"
+            + (f", error: {self.error}" if self.error else "")
         )
 
 
@@ -81,6 +100,7 @@ class ChunkContext:
 
     spec: JobSpec
     units: tuple[Unit, ...]
+    chunk_id: str = ""
     payloads: list[UnitPayload] = field(default_factory=list)
     request: ChunkRequest | None = None
     response: ProviderResponse | None = None
@@ -88,3 +108,28 @@ class ChunkContext:
     results: list[UnitResult] = field(default_factory=list)
     missing_ids: list[str] = field(default_factory=list)
     invalid: dict[str, str] = field(default_factory=dict)
+    failed: dict[str, str] = field(default_factory=dict)
+    error: str | None = None  # the whole chunk failed (transient provider error, refusal, unparseable content)
+
+    def outcome(self, chunk_id: str) -> ChunkOutcome:
+        invalid = dict(self.invalid)
+        if self.error is not None and self.request is not None:
+            for unit_id in self.request.short_ids.values():
+                if unit_id not in self.failed:
+                    invalid[unit_id] = self.error
+            missing: tuple[str, ...] = ()
+            done: tuple[UnitResult, ...] = ()
+        else:
+            missing = tuple(self.missing_ids)
+            done = tuple(self.results)
+        usage = self.response.usage if self.response is not None else Usage()
+        return ChunkOutcome(
+            chunk_id=chunk_id,
+            done=done,
+            missing_ids=missing,
+            invalid=invalid,
+            failed=dict(self.failed),
+            usage=usage,
+            error=self.error,
+            requested=self.request is not None,
+        )

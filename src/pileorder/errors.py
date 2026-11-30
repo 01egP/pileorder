@@ -34,6 +34,19 @@ class ProviderError(PileorderError):
         super().__init__(message)
 
 
+class ConfigChanged(PileorderError):
+    """`run` found full results produced by a different config; mixing them needs `--force`."""
+
+    exit_code = 4
+
+    def __init__(self, stale: int) -> None:
+        self.stale = stale
+        super().__init__(
+            f"the config changed since {stale} units were processed by `run`. Re-run with --force to process "
+            "them again with the new config, or restore the old config to continue."
+        )
+
+
 class ManifestError(PileorderError):
     """The manifest database is missing, corrupt or from an incompatible version."""
 

@@ -74,7 +74,6 @@ FEATURES.register_planned("group_by", "grouping several photos into one unit (fo
 FEATURES.register_planned("path_hint", "path as a hint to the model", "M2")
 FEATURES.register_planned("path_fields", "fields taken from the file path", "M2")
 FEATURES.register_planned("init", "`pileorder init` scaffold", "M3")
-FEATURES.register_planned("halving", "isolating a failing unit by halving its chunk", "a later version")
 FEATURES.register_planned("eval", "accuracy check against a gold file (`pileorder eval`)", "a later version")
 FEATURES.register_planned("batch_mode", "Batch API mode (lower cost, results within 24 h)", "M4")
 

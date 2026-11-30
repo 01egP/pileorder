@@ -73,13 +73,22 @@ class RunResult:
     usage: Usage = Usage()
     cost: Money | None = None
     elapsed_s: float = 0.0
+    requests: int = 0
+    interrupted: bool = False
+    dry_run: bool = False
 
     def summary(self) -> str:
         cost = f", cost {self.cost}" if self.cost else ""
+        if self.dry_run:
+            return (
+                f"{self.mode.value} dry run: {self.requests} requests would be sent; estimated "
+                f"{self.usage.input_tokens} in / {self.usage.output_tokens} out tokens{cost}"
+            )
+        stopped = " (stopped early; re-run to continue)" if self.interrupted else ""
         return (
             f"{self.mode.value} run: {self.done} done, {self.failed} failed, {self.needs_review} need review; "
-            f"{self.usage.input_tokens} in / {self.usage.output_tokens} out tokens{cost}, "
-            f"{self.elapsed_s:.1f}s"
+            f"{self.requests} requests, {self.usage.input_tokens} in / {self.usage.output_tokens} out tokens"
+            f"{cost}, {self.elapsed_s:.1f}s{stopped}"
         )
 
 
