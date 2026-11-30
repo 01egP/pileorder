@@ -1,0 +1,96 @@
+"""Plans, run totals and scan reports — plain data that can print itself."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from decimal import Decimal
+from enum import Enum
+from typing import Any
+
+from pileorder.models.chunk import Usage
+
+
+class RunMode(str, Enum):
+    SAMPLE = "sample"
+    FULL = "full"
+
+
+@dataclass(frozen=True)
+class Money:
+    amount: Decimal
+    currency: str = "USD"
+    prices_as_of: str | None = None
+
+    def __str__(self) -> str:
+        return f"{self.amount:.4f} {self.currency}"
+
+
+@dataclass(frozen=True)
+class ScanReport:
+    total: int = 0
+    new: int = 0
+    changed: int = 0
+    unchanged: int = 0
+    skipped: int = 0
+    missing: int = 0
+    duplicates: int = 0
+    skipped_reasons: Mapping[str, int] = field(default_factory=dict)
+
+    def summary(self) -> str:
+        lines = [
+            f"Found {self.total} units: {self.new} new, {self.changed} changed, {self.unchanged} unchanged.",
+            f"Skipped: {self.skipped}. Gone since last scan: {self.missing}. Duplicates (processed once): "
+            f"{self.duplicates}.",
+        ]
+        for reason, count in sorted(self.skipped_reasons.items()):
+            lines.append(f"  skipped — {reason}: {count}")
+        return "\n".join(lines)
+
+
+@dataclass(frozen=True)
+class RunPlan:
+    mode: RunMode
+    chunks: tuple[tuple[str, ...], ...]
+    seed: int | None = None
+    limit: int | None = None
+
+    @property
+    def unit_count(self) -> int:
+        return sum(len(c) for c in self.chunks)
+
+    def summary(self) -> str:
+        return f"{self.mode.value} plan: {self.unit_count} units in {len(self.chunks)} requests"
+
+
+@dataclass(frozen=True)
+class RunResult:
+    mode: RunMode
+    done: int = 0
+    failed: int = 0
+    skipped: int = 0
+    needs_review: int = 0
+    usage: Usage = Usage()
+    cost: Money | None = None
+    elapsed_s: float = 0.0
+
+    def summary(self) -> str:
+        cost = f", cost {self.cost}" if self.cost else ""
+        return (
+            f"{self.mode.value} run: {self.done} done, {self.failed} failed, {self.needs_review} need review; "
+            f"{self.usage.input_tokens} in / {self.usage.output_tokens} out tokens{cost}, "
+            f"{self.elapsed_s:.1f}s"
+        )
+
+
+@dataclass(frozen=True)
+class ReportData:
+    """Everything a report renderer needs. Filled by the report builder."""
+
+    job: str
+    mode: RunMode
+    rows: tuple[Mapping[str, Any], ...] = ()
+    result: RunResult | None = None
+    projected_cost: Money | None = None
+    projected_time_s: float | None = None
+    pending_units: int = 0
