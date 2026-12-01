@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import replace
 
 from pileorder.errors import UnreadableInput
 from pileorder.interfaces import InputAdapter
@@ -20,56 +21,57 @@ class Scanner:
     def scan(self, spec: InputSpec) -> ScanReport:
         known = self.store.known_items()
         seen: set[str] = set()
-        fresh: list[ScanRow] = []
-        touched: list[ScanRow] = []
-        skipped: list[ScanRow] = []
         reasons: Counter[str] = Counter()
-        new = changed = unchanged = 0
+        new = changed = unchanged = skipped = 0
 
-        for entry in self.adapter.scan(spec):
-            seen.add(entry.id)
-            prev = known.get(entry.id)
-            if isinstance(entry, SkippedEntry):
-                skipped.append(ScanRow(entry.id, (entry.source,), entry.kind, skipped_reason=entry.reason))
-                reasons[entry.reason] += 1
-                continue
+        with self.store.scan_writer() as writer:
+            for entry in self.adapter.scan(spec):
+                seen.add(entry.id)
+                prev = known.get(entry.id)
+                if isinstance(entry, SkippedEntry):
+                    writer.skipped(ScanRow(entry.id, (entry.source,), entry.kind, skipped_reason=entry.reason))
+                    reasons[entry.reason] += 1
+                    skipped += 1
+                    continue
 
-            if _cache_hit(prev, entry):
-                unchanged += 1
-                continue
+                if _cache_hit(prev, entry):
+                    unchanged += 1
+                    continue
 
-            try:
-                content_hash = self.adapter.fingerprint(entry)
-            except UnreadableInput as e:
-                skipped.append(
-                    ScanRow(entry.id, (entry.source,), entry.kind, entry.size, entry.mtime_ns, skipped_reason=e.reason)
-                )
-                reasons[e.reason] += 1
-                continue
+                try:
+                    content_hash = self.adapter.fingerprint(entry)
+                except UnreadableInput as e:
+                    row = ScanRow(entry.id, (entry.source,), entry.kind, entry.size, entry.mtime_ns)
+                    writer.skipped(replace(row, skipped_reason=e.reason))
+                    reasons[e.reason] += 1
+                    skipped += 1
+                    continue
 
-            row = ScanRow(entry.id, (entry.source,), entry.kind, entry.size, entry.mtime_ns, content_hash)
-            if prev is None:
-                new += 1
-                fresh.append(row)
-            elif prev.status != _SKIPPED and prev.content_hash == content_hash:
-                unchanged += 1
-                touched.append(row)  # touched on disk, same content: keep the results
-            else:
-                changed += 1
-                fresh.append(row)
+                row = ScanRow(entry.id, (entry.source,), entry.kind, entry.size, entry.mtime_ns, content_hash)
+                if prev is None:
+                    new += 1
+                    writer.fresh(row)
+                elif prev.status != _SKIPPED and prev.content_hash == content_hash:
+                    unchanged += 1
+                    writer.touched(row)  # touched on disk, same content: keep the results
+                else:
+                    changed += 1
+                    writer.fresh(row)
 
-        missing = [
-            unit_id
-            for unit_id, item in known.items()
-            if unit_id not in seen and not (item.status == _SKIPPED and item.error == MISSING_REASON)
-        ]
-        duplicates = self.store.apply_scan(fresh=fresh, touched=touched, skipped=skipped, missing=missing)
+            missing = [
+                unit_id
+                for unit_id, item in known.items()
+                if unit_id not in seen and not (item.status == _SKIPPED and item.error == MISSING_REASON)
+            ]
+            writer.missing(missing)
+            duplicates = writer.link_duplicates()
+
         return ScanReport(
             total=new + changed + unchanged,
             new=new,
             changed=changed,
             unchanged=unchanged,
-            skipped=len(skipped),
+            skipped=skipped,
             missing=len(missing),
             duplicates=duplicates,
             skipped_reasons=dict(reasons),

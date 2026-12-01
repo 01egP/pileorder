@@ -1,0 +1,11 @@
+# Store categories. Anything else becomes "Other".
+T-Shirt
+Longsleeve
+Shirt
+Pants
+Shorts
+Dress
+Skirt
+Outerwear
+Shoes
+Hat
