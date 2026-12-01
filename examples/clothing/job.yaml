@@ -1,0 +1,41 @@
+# Demo job: catalog fields for second-hand clothing photos.
+# 50 photos from a public-domain dataset (see SOURCE.md); labels.csv holds the dataset's own labels.
+job: clothing-catalog
+input:
+  path: ./photos
+model:
+  name: gpt-6-luna
+  reasoning_effort: low        # optional; reasoning is billed as output tokens
+instructions: >
+  Each image is one photo of a clothing item for a second-hand clothing store.
+  Describe only what is visible in the photo; do not guess a brand.
+fields:
+  - name: title
+    type: string
+    required: true
+    max_words: 8
+    description: Short catalog title, e.g. "Blue denim shorts with rolled hems".
+  - name: category
+    type: enum
+    required: true
+    values_file: ./categories.txt
+  - name: for_kids
+    type: boolean
+    required: true
+    description: True if the item is children's clothing (by size and style).
+  - name: color
+    type: string
+    description: Main color, one or two words.
+  - name: material
+    type: string
+    description: Visible material (cotton, denim, leather, knit...); empty if unclear.
+  - name: alt_text
+    type: string
+    max_length: 125
+    description: Alt text for the store page, one sentence.
+  - name: tags
+    type: list[string]
+    max_items: 5
+batching:
+  chunk_size: 6
+  concurrency: 4

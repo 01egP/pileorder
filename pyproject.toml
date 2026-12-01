@@ -34,4 +34,5 @@ packages = ["src/pileorder"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+addopts = "-q -m 'not slow'"
+markers = ["slow: scale tests, about a minute (run with `-m slow`)"]
