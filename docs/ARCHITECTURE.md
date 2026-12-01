@@ -4,16 +4,16 @@ How the tool is shaped: layers, sockets, stages and where planned features plug 
 first public version (images → CSV / JSON); later milestones add PDFs, spreadsheet rows, a review sheet,
 a database writer and a Batch API mode.
 
-> **Status (M1 in progress).** This document describes the whole design; not all of it is built yet.
+> **Status (M1 built).** This document describes the whole design; later milestones are not built yet.
 >
-> - **Built:** core types (`models/`, `interfaces.py`, `errors.py`), plug registries with planned stubs
+> - **Built (M1):** core types (`models/`, `interfaces.py`, `errors.py`), plug registries with planned stubs
 >   (`plugins.py`), config compiler, response schema and price resolution (`job/`), SQLite manifest
 >   (`manifest/`), images adapter, `Scanner`; the run engine — `RunPlanner`, `Orchestrator`, `ChunkWorker` with
 >   its seven actions, `RetryPolicy` with shrinking retry rounds; providers `openai`, `dry-run`, `fake`; field
 >   checks (`checks/`); CSV / JSON / JSONL export (`export/`); markdown sample report with measured cost and
->   projection (`report/`); `Pipeline` facade; CLI `scan`, `sample`, `run`, `status`, `export`, `not-included`.
-> - **Designed, not built yet (M1):** the demo on a public dataset (`examples/`), the 10⁵-unit scale test,
->   README with the demo and the cost per 1,000 units.
+>   projection (`report/`); `Pipeline` facade; CLI `scan`, `sample`, `run`, `status`, `export`, `not-included`;
+>   the demo on a public dataset (`examples/clothing/`) and the 10⁵-unit scale test (`tests/test_scale.py`,
+>   `pytest -m slow`).
 > - **Planned for later milestones:** run `pileorder not-included`.
 
 ## 0. Idea: frame first, clay second, face last
@@ -158,12 +158,15 @@ ChunkAction       name: str
 - `registry.py` — `ADAPTERS.register("images", ImagesAdapter)`; `pdf` / `csv` registered as planned.
 
 ### `manifest/`
-- `ManifestStore` — open/create, `upsert_units`, `select(status, mode, limit, seed)`, `commit_chunk(outcome)`
+- `ManifestStore` — open/create, `scan_writer()`, `select(status, mode, limit, seed)`, `commit_chunk(outcome)`
   in one transaction, `copy_to_duplicates`, `reset_sample`, `stats()`, `runs`.
 - `schema.sql` + a `schema_version` table (simple forward migrations; Batch mode will need columns).
   `items` also stores `size`, `mtime_ns` (scan cache). Indexes from day one: `status`, `content_hash`,
   `duplicate_of`, `run_id` (see §12).
-- `upsert_units` takes a batch (`executemany`) inside one transaction — never one transaction per unit.
+- `scan_writer()` writes scan rows in batches of 2,000 (`executemany`) inside one transaction — never one
+  transaction per unit, and never every row held in memory until the end.
+- `copy_to_duplicates` joins through the primary key (`+c.status` keeps SQLite off the `status` index, which
+  would walk every done row after each chunk — O(N²) per run).
 - `select(..., seed)` for sample: fetch candidate ids, then `random.Random(seed).sample` in Python
   (SQLite `random()` cannot be seeded).
 - `stats()` runs `COUNT … GROUP BY status` — called at start, end and by `status`, never per chunk.
