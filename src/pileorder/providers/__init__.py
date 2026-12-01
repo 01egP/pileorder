@@ -12,7 +12,7 @@ from pileorder.providers.openai_chat import OpenAIProvider
 PROVIDERS: Registry[ModelProvider] = Registry("model provider")
 PROVIDERS.register("openai", OpenAIProvider)
 PROVIDERS.register("fake", lambda model: FakeProvider())
-PROVIDERS.register("dry-run", lambda model: DryRunProvider())
+PROVIDERS.register("dry-run", lambda model: DryRunProvider(model.name))
 PROVIDERS.register_planned("anthropic", "anthropic provider", "a later version")
 
 
