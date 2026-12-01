@@ -1,7 +1,7 @@
 [project]
 name = "pileorder"
-version = "0.1.0.dev0"
-description = "Turn piles of images into structured, checked data with AI."
+dynamic = ["version"]
+description = "Turn folders of images into structured, checked data with AI: sample run with a cost estimate, resumable batch runs, CSV / JSON export."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -13,11 +13,25 @@ dependencies = [
     "pillow>=10.3",
     "openai>=1.40",
 ]
+keywords = ["llm", "openai", "vision", "data-extraction", "structured-output", "batch-processing", "image-classification", "product-catalog", "etl", "cli"]
 classifiers = [
-    "Programming Language :: Python :: 3",
+    "Development Status :: 3 - Alpha",
     "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Image Recognition",
 ]
+
+[project.urls]
+Homepage = "https://github.com/01egP/pileorder"
+Source = "https://github.com/01egP/pileorder"
+Issues = "https://github.com/01egP/pileorder/issues"
+Architecture = "https://github.com/01egP/pileorder/blob/main/docs/ARCHITECTURE.md"
 
 [project.scripts]
 pileorder = "pileorder.cli:main"
@@ -28,6 +42,12 @@ dev = ["pytest>=8"]
 [build-system]
 requires = ["hatchling>=1.26"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/pileorder/__init__.py"
+
+[tool.hatch.build.targets.sdist]
+exclude = ["examples/clothing/photos", "examples/clothing/out"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/pileorder"]
