@@ -219,3 +219,10 @@ def test_cli_second_run_says_there_is_nothing_to_do(write_config, images):
     assert runner.invoke(app, ["run", "-c", config]).exit_code == 0
     result = runner.invoke(app, ["run", "-c", config])
     assert result.exit_code == 0 and "Nothing to process" in result.output
+
+
+def test_report_when_the_sample_covered_every_unit(pipeline):
+    text = pipeline.report(pipeline.sample(7, provider=FakeProvider())).read_text(encoding="utf-8")
+    assert "Nothing left to process: the sample covered every unit." in text
+    assert "Units still to process" not in text and "Estimated cost" not in text and "Estimated time" not in text
+    assert "Per 1,000 units: $0.1800" in text

@@ -44,16 +44,20 @@ def render_markdown(data: ReportData) -> str:
     lines += ["", "## Cost", "", f"- Prices: {data.price_note}"]
     if data.cost is not None:
         lines += [f"- This sample: {_money(data.cost)}", f"- Per unit (measured): {_money(data.cost_per_unit)}"]
-    lines += ["", "## Projection for the full run", "", f"- Units still to process: {data.pending_units:,}"]
-    if data.projected_cost is not None:
-        lines.append(f"- Estimated cost: {_money(data.projected_cost)}")
+    lines += ["", "## Projection for the full run", ""]
+    if data.pending_units == 0:
+        lines.append("- Nothing left to process: the sample covered every unit.")
+    else:
+        lines.append(f"- Units still to process: {data.pending_units:,}")
+        if data.projected_cost is not None:
+            lines.append(f"- Estimated cost: {_money(data.projected_cost)}")
+        if data.projected_time_s is not None:
+            lines.append(
+                f"- Estimated time: {_duration(data.projected_time_s)} at the throughput measured here "
+                "(depends on the API key's rate limits)"
+            )
     if data.cost_per_unit is not None:
         lines.append(f"- Per 1,000 units: {_money(Money(data.cost_per_unit.amount * 1000))}")
-    if data.projected_time_s is not None:
-        lines.append(
-            f"- Estimated time: {_duration(data.projected_time_s)} at the throughput measured here "
-            "(depends on the API key's rate limits)"
-        )
     lines.append(
         "- Measured on a small random sample: treat it as an estimate, not a quote. Retries and longer answers "
         "on other units change it."
