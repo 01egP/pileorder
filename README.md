@@ -7,7 +7,7 @@ pileorder is a small command-line tool for one-off batch jobs: point it at a fol
 attributes, tags — and get back one checked row per image. Each job is a config, not new code.
 
 > **Status: early development.** The pipeline is being built in stages; this README lists only what works
-> today. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design.
+> today. See [docs/ARCHITECTURE.md](https://github.com/01egP/pileorder/blob/main/docs/ARCHITECTURE.md) for the design.
 
 ## How it works
 
@@ -25,8 +25,8 @@ what is not there yet.
 
 ## Demo: 50 clothing photos → catalog rows
 
-[`examples/clothing/`](examples/clothing/) is a complete job: 50 photos of second-hand clothes from a
-public-domain dataset ([source and license](examples/clothing/SOURCE.md)), a config asking for a title, a category
+[`examples/clothing/`](https://github.com/01egP/pileorder/tree/main/examples/clothing) is a complete job: 50 photos of second-hand clothes from a
+public-domain dataset ([source and license](https://github.com/01egP/pileorder/blob/main/examples/clothing/SOURCE.md)), a config asking for a title, a category
 from a list of ten, whether the item is for kids, color, material, alt text and tags, and the dataset's own labels
 to compare against.
 
@@ -102,9 +102,17 @@ quoting costs. pileorder is an independent project, not affiliated with or endor
 Try the demo (needs an OpenAI API key, or any OpenAI-compatible endpoint via `OPENAI_BASE_URL`; the whole demo
 costs well under one cent):
 
+Install the command-line tool (`pipx install pileorder` works too):
+
 ```bash
-uv tool install .                      # from a clone of this repository
-cd examples/clothing
+uv tool install pileorder
+```
+
+Then run the demo from a clone of this repository:
+
+```bash
+git clone https://github.com/01egP/pileorder.git
+cd pileorder/examples/clothing
 export OPENAI_API_KEY=...              # or put it in a .env file next to job.yaml
 pileorder scan   -c job.yaml
 pileorder sample -c job.yaml --n 20    # read out/report.md
@@ -150,4 +158,4 @@ uv run pytest -m slow    # scale test, about a minute and a half
 ## License
 
 MIT. The demo photos in `examples/clothing/photos/` are public domain (CC0), see
-[SOURCE.md](examples/clothing/SOURCE.md).
+[SOURCE.md](https://github.com/01egP/pileorder/blob/main/examples/clothing/SOURCE.md).
