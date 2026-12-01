@@ -94,12 +94,24 @@ class RunResult:
 
 @dataclass(frozen=True)
 class ReportData:
-    """Everything a report renderer needs. Filled by the report builder."""
+    """Everything a report renderer needs. Filled by the report builder from the manifest and the run."""
 
     job: str
     mode: RunMode
-    rows: tuple[Mapping[str, Any], ...] = ()
-    result: RunResult | None = None
+    model: str
+    fields: tuple[str, ...]
+    result: RunResult
+    rows: tuple[Mapping[str, Any], ...] = ()  # export rows of the sampled units, possibly cut
+    total_rows: int = 0
+    review_by_field: Mapping[str, int] = field(default_factory=dict)  # field -> units flagged on it
+    failed_reasons: Mapping[str, int] = field(default_factory=dict)
+    cost: Money | None = None
+    cost_per_unit: Money | None = None
+    price_note: str = ""  # where the price comes from, or why there is none
+    pending_units: int = 0  # units a full `run` would still process
     projected_cost: Money | None = None
     projected_time_s: float | None = None
-    pending_units: int = 0
+    prefix_share: float | None = None  # share of input tokens spent on the shared system prompt + schema
+    chunk_size: int = 0
+    concurrency: int = 0
+    config_text: str = ""

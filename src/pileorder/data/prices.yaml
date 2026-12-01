@@ -1,0 +1,18 @@
+# Default prices, USD per one million tokens (standard processing, prompts under 272K tokens).
+# Prices change and models get retired: check the provider's pricing page and set `model.price` in the job
+# config to override. A model name with a date suffix (name-2026-05-18) uses the entry of its base name.
+# Reasoning tokens are billed as output tokens.
+as_of: "2026-12-01"
+openai:
+  gpt-6.2-astra: {input_per_1m: 8.00, output_per_1m: 40.00}
+  gpt-6.2-sol:   {input_per_1m: 2.00, output_per_1m: 10.00}
+  gpt-6.1-sol:   {input_per_1m: 2.00, output_per_1m: 10.00}
+  gpt-6.1-terra: {input_per_1m: 1.00, output_per_1m: 5.00}
+  gpt-6-astra:   {input_per_1m: 10.00, output_per_1m: 50.00}
+  gpt-6-sol:     {input_per_1m: 2.00, output_per_1m: 10.00}
+  gpt-6-luna:    {input_per_1m: 0.10, output_per_1m: 0.50}
+  gpt-5.6-sol:   {input_per_1m: 5.00, output_per_1m: 30.00}
+  gpt-5.6-terra: {input_per_1m: 2.00, output_per_1m: 12.00}
+  gpt-5.6-luna:  {input_per_1m: 0.20, output_per_1m: 1.20}
+  gpt-5.5:       {input_per_1m: 5.00, output_per_1m: 30.00}
+  gpt-5.4:       {input_per_1m: 2.50, output_per_1m: 15.00}

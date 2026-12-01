@@ -145,3 +145,12 @@ def test_examples_with_yaml_dates_hash_fine(write_config):
         "examples:\n  - input_hint: an old hat\n    output: {title: Old hat, made: 2020-01-02}\n"
     )
     assert compile_text(write_config, text).semantic_hash
+
+
+def test_model_options_are_unset_by_default_and_reasoning_effort_changes_the_hash(write_config):
+    plain = JobCompiler().compile_file(write_config(BASE_CONFIG))
+    text = BASE_CONFIG.replace("  name: test-model", "  name: test-model\n  reasoning_effort: low")
+    low = JobCompiler().compile_file(write_config(text, "low.yaml"))
+    assert plain.model.temperature is None and plain.model.reasoning_effort is None
+    assert low.model.reasoning_effort == "low"
+    assert low.semantic_hash != plain.semantic_hash

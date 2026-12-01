@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib import resources
@@ -393,31 +393,30 @@ class ManifestStore:
         return {r[0] for r in rows}
 
     def item(self, unit_id: str) -> ItemRow:
-        row = self._conn.execute(
-            """
-            SELECT id, status, attempts, result_json, error, check_failures_json, needs_review, input_tokens,
-                   output_tokens, run_id, run_mode, config_hash, duplicate_of
-            FROM items WHERE id = ?
-            """,
-            (unit_id,),
-        ).fetchone()
+        row = self._conn.execute(f"SELECT {_ITEM_COLUMNS} FROM items WHERE id = ?", (unit_id,)).fetchone()
         if row is None:
             raise KeyError(unit_id)
-        return ItemRow(
-            id=row[0],
-            status=row[1],
-            attempts=row[2],
-            result=json.loads(row[3]) if row[3] else None,
-            error=row[4],
-            check_failures=json.loads(row[5]) if row[5] else None,
-            needs_review=bool(row[6]),
-            input_tokens=row[7],
-            output_tokens=row[8],
-            run_id=row[9],
-            run_mode=row[10],
-            config_hash=row[11],
-            duplicate_of=row[12],
+        return _item_row(row)
+
+    def iter_results(self, *, run_mode: str | None = None) -> Iterator[ItemRow]:
+        """Processed units (`done` and `failed`, duplicates included), ordered by id, streamed from a cursor.
+
+        Memory stays flat in N: rows are fetched as the caller iterates. `run_mode` limits it to one kind of run.
+        """
+        where = "status IN ('done', 'failed')" + (" AND run_mode = ?" if run_mode else "")
+        cursor = self._conn.execute(
+            f"SELECT {_ITEM_COLUMNS} FROM items WHERE {where} ORDER BY id", (run_mode,) if run_mode else ()
         )
+        try:
+            while rows := cursor.fetchmany(_SQL_BATCH):
+                yield from (_item_row(r) for r in rows)
+        finally:
+            cursor.close()
+
+    def spent_tokens(self) -> tuple[int, int]:
+        """Input / output tokens of every run so far, retries and replaced samples included."""
+        row = self._conn.execute("SELECT COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0) FROM runs")
+        return tuple(row.fetchone())  # type: ignore[return-value]
 
     def get_status(self, unit_id: str) -> tuple[str, str | None, str | None]:
         """(status, error, duplicate_of) of one unit — for tests and diagnostics."""
@@ -425,6 +424,30 @@ class ManifestStore:
         if row is None:
             raise KeyError(unit_id)
         return row[0], row[1], row[2]
+
+
+_ITEM_COLUMNS = (
+    "id, status, attempts, result_json, error, check_failures_json, needs_review, input_tokens, output_tokens, "
+    "run_id, run_mode, config_hash, duplicate_of"
+)
+
+
+def _item_row(row: tuple) -> ItemRow:
+    return ItemRow(
+        id=row[0],
+        status=row[1],
+        attempts=row[2],
+        result=json.loads(row[3]) if row[3] else None,
+        error=row[4],
+        check_failures=json.loads(row[5]) if row[5] else None,
+        needs_review=bool(row[6]),
+        input_tokens=row[7],
+        output_tokens=row[8],
+        run_id=row[9],
+        run_mode=row[10],
+        config_hash=row[11],
+        duplicate_of=row[12],
+    )
 
 
 def _sources(r: ScanRow) -> str:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from decimal import Decimal
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -57,11 +58,23 @@ class InputSpec:
 
 
 @dataclass(frozen=True)
+class Price:
+    """USD per one million tokens. `source` says where it came from: the config or the packaged table."""
+
+    input_per_1m: Decimal
+    output_per_1m: Decimal
+    as_of: str | None = None
+    source: str = "config"
+
+
+@dataclass(frozen=True)
 class ModelSpec:
     provider: str
     name: str
     image_max_side: int
-    temperature: float
+    temperature: float | None = None  # None: not sent, the model's default applies
+    reasoning_effort: str | None = None  # None: not sent, the model's default applies
+    price: Price | None = None  # None: unknown model and no price in the config — cost is not shown
 
 
 @dataclass(frozen=True)

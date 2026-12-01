@@ -5,13 +5,15 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from decimal import Decimal
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
 from pileorder.errors import ConfigError
 from pileorder.job.loader import load_raw
-from pileorder.job.raw_models import RawField, RawJob
+from pileorder.job.prices import packaged_price
+from pileorder.job.raw_models import RawField, RawJob, RawModel
 from pileorder.job.schema_builder import build_response_schema
 from pileorder.models import (
     BatchingSpec,
@@ -23,6 +25,7 @@ from pileorder.models import (
     JobSpec,
     ModelSpec,
     OutputSpec,
+    Price,
 )
 from pileorder.plugins import FEATURES
 
@@ -54,6 +57,8 @@ class JobCompiler:
                 name=raw.model.name,
                 image_max_side=raw.model.image_max_side,
                 temperature=raw.model.temperature,
+                reasoning_effort=raw.model.reasoning_effort,
+                price=_price(raw.model),
             ),
             batching=BatchingSpec(
                 chunk_size=raw.batching.chunk_size,
@@ -114,6 +119,12 @@ class JobCompiler:
         )
 
 
+def _price(raw: RawModel) -> Price | None:
+    if raw.price is not None:
+        return Price(Decimal(str(raw.price.input_per_1m)), Decimal(str(raw.price.output_per_1m)), source="config")
+    return packaged_price(raw.provider, raw.name)
+
+
 def _resolve(base: Path, value: str) -> Path:
     p = Path(value).expanduser()
     return p if p.is_absolute() else (base / p).resolve()
@@ -149,6 +160,7 @@ def semantic_hash(raw: RawJob, fields: tuple[FieldSpec, ...]) -> str:
             "name": raw.model.name,
             "image_max_side": raw.model.image_max_side,
             "temperature": raw.model.temperature,
+            "reasoning_effort": raw.model.reasoning_effort,
         },
         "instructions": raw.instructions.strip(),
         "fields": [_field_material(f) for f in fields],
