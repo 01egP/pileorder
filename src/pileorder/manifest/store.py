@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib import resources
@@ -18,6 +19,7 @@ SCHEMA_VERSION = 1
 MISSING_REASON = "no longer found on disk"
 MISSING_FROM_RESPONSE = "missing from the model response"
 _SQL_BATCH = 500  # ids per `IN (...)`; below SQLite's parameter limit
+_SCAN_BATCH = 2000  # scan rows buffered before a write (same transaction)
 _CLEARED = (
     "result_json = NULL, check_failures_json = NULL, needs_review = 0, input_tokens = 0, output_tokens = 0, "
     "run_id = NULL, run_mode = NULL, config_hash = NULL, error = NULL"
@@ -120,71 +122,16 @@ class ManifestStore:
         rows = self._conn.execute("SELECT id, size, mtime_ns, content_hash, status, error FROM items")
         return {r[0]: KnownItem(r[1], r[2], r[3], r[4], r[5]) for r in rows}
 
-    def apply_scan(
-        self,
-        *,
-        fresh: Iterable[ScanRow],
-        touched: Iterable[ScanRow],
-        skipped: Iterable[ScanRow],
-        missing: Iterable[str],
-    ) -> int:
-        """Write one scan in a single transaction. Returns the number of duplicate units afterwards.
+    @contextmanager
+    def scan_writer(self) -> Iterator[ScanWriter]:
+        """One scan as a single transaction, written in batches so memory stays flat on big folders.
 
-        `fresh` — new or changed units: (re)set to pending, previous results cleared.
-        `touched` — same content, only size / mtime refreshed (results kept).
-        `skipped` — unreadable or excluded, with the reason. `missing` — ids gone from disk.
+        Commits when the block ends normally; any exception rolls the whole scan back.
         """
-        now = _now()
         with self._conn:
-            self._conn.executemany(
-                """
-                INSERT INTO items (id, source, kind, content_hash, size, mtime_ns, status, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
-                ON CONFLICT(id) DO UPDATE SET
-                    source = excluded.source, kind = excluded.kind, content_hash = excluded.content_hash,
-                    size = excluded.size, mtime_ns = excluded.mtime_ns, status = 'pending', attempts = 0,
-                    result_json = NULL, error = NULL, check_failures_json = NULL, needs_review = 0,
-                    input_tokens = 0, output_tokens = 0, run_id = NULL, run_mode = NULL,
-                    config_hash = NULL, batch_id = NULL, updated_at = excluded.updated_at
-                """,
-                ((r.id, _sources(r), r.kind, r.content_hash, r.size, r.mtime_ns, now) for r in fresh),
-            )
-            self._conn.executemany(
-                "UPDATE items SET source = ?, size = ?, mtime_ns = ?, updated_at = ? WHERE id = ?",
-                ((_sources(r), r.size, r.mtime_ns, now, r.id) for r in touched),
-            )
-            self._conn.executemany(
-                """
-                INSERT INTO items (id, source, kind, size, mtime_ns, status, error, updated_at)
-                VALUES (?, ?, ?, ?, ?, 'skipped', ?, ?)
-                ON CONFLICT(id) DO UPDATE SET
-                    source = excluded.source, kind = excluded.kind, size = excluded.size,
-                    mtime_ns = excluded.mtime_ns, status = 'skipped', error = excluded.error,
-                    updated_at = excluded.updated_at
-                """,
-                ((r.id, _sources(r), r.kind, r.size, r.mtime_ns, r.skipped_reason, now) for r in skipped),
-            )
-            self._conn.executemany(
-                "UPDATE items SET status = 'skipped', error = ?, updated_at = ? WHERE id = ?",
-                ((MISSING_REASON, now, i) for i in missing),
-            )
-            return self._refresh_duplicates()
-
-    def _refresh_duplicates(self) -> int:
-        """Link units with equal content to one canonical unit (smallest id). O(N log N) via the index."""
-        self._conn.execute("UPDATE items SET duplicate_of = NULL WHERE duplicate_of IS NOT NULL")
-        cur = self._conn.execute(
-            """
-            UPDATE items SET duplicate_of = c.canon
-            FROM (
-                SELECT content_hash, MIN(id) AS canon FROM items
-                WHERE status != 'skipped' AND content_hash IS NOT NULL
-                GROUP BY content_hash HAVING COUNT(*) > 1
-            ) AS c
-            WHERE items.content_hash = c.content_hash AND items.status != 'skipped' AND items.id != c.canon
-            """
-        )
-        return cur.rowcount
+            writer = ScanWriter(self._conn, _now())
+            yield writer
+            writer.flush()
 
     # --- run: planning ----------------------------------------------------------------------------------
 
@@ -352,13 +299,16 @@ class ManifestStore:
             return self._copy_to_duplicates(None)
 
     def _copy_to_duplicates(self, canonical_ids: list[str] | None) -> int:
+        # `+c.status` keeps SQLite off `idx_items_status` for the canonical row: once most items are `done`,
+        # that index walks every done row, and this runs after each chunk — O(N) per chunk, O(N²) per run.
+        # Without it the join goes through the primary key and `idx_items_duplicate_of`.
         sql = """
             UPDATE items SET status = c.status, result_json = c.result_json, error = c.error,
                 check_failures_json = c.check_failures_json, needs_review = c.needs_review, input_tokens = 0,
                 output_tokens = 0, run_id = c.run_id, run_mode = c.run_mode, config_hash = c.config_hash,
                 updated_at = c.updated_at
             FROM items AS c
-            WHERE items.duplicate_of = c.id AND c.status IN ('done', 'failed') AND items.status != 'skipped'
+            WHERE items.duplicate_of = c.id AND +c.status IN ('done', 'failed') AND items.status != 'skipped'
         """
         if canonical_ids is None:
             return self._conn.execute(sql + " AND items.status = 'pending'").rowcount
@@ -430,6 +380,95 @@ _ITEM_COLUMNS = (
     "id, status, attempts, result_json, error, check_failures_json, needs_review, input_tokens, output_tokens, "
     "run_id, run_mode, config_hash, duplicate_of"
 )
+
+
+class ScanWriter:
+    """Buffers scan rows and writes them every `_SCAN_BATCH` rows, inside the transaction of `scan_writer`.
+
+    `fresh` — new or changed units: (re)set to pending, previous results cleared.
+    `touched` — same content, only size / mtime refreshed (results kept).
+    `skipped` — unreadable or excluded, with the reason. `missing` — ids gone from disk.
+    """
+
+    def __init__(self, conn: sqlite3.Connection, now: str) -> None:
+        self._conn = conn
+        self._now = now
+        self._fresh: list[ScanRow] = []
+        self._touched: list[ScanRow] = []
+        self._skipped: list[ScanRow] = []
+
+    def fresh(self, row: ScanRow) -> None:
+        self._fresh.append(row)
+        self._maybe_flush()
+
+    def touched(self, row: ScanRow) -> None:
+        self._touched.append(row)
+        self._maybe_flush()
+
+    def skipped(self, row: ScanRow) -> None:
+        self._skipped.append(row)
+        self._maybe_flush()
+
+    def missing(self, ids: Iterable[str]) -> None:
+        self._conn.executemany(
+            "UPDATE items SET status = 'skipped', error = ?, updated_at = ? WHERE id = ?",
+            ((MISSING_REASON, self._now, i) for i in ids),
+        )
+
+    def link_duplicates(self) -> int:
+        """Link units with equal content to one canonical unit (smallest id). Returns how many are linked."""
+        self.flush()
+        self._conn.execute("UPDATE items SET duplicate_of = NULL WHERE duplicate_of IS NOT NULL")
+        cur = self._conn.execute(
+            """
+            UPDATE items SET duplicate_of = c.canon
+            FROM (
+                SELECT content_hash, MIN(id) AS canon FROM items
+                WHERE status != 'skipped' AND content_hash IS NOT NULL
+                GROUP BY content_hash HAVING COUNT(*) > 1
+            ) AS c
+            WHERE items.content_hash = c.content_hash AND items.status != 'skipped' AND items.id != c.canon
+            """
+        )
+        return cur.rowcount
+
+    def _maybe_flush(self) -> None:
+        if len(self._fresh) + len(self._touched) + len(self._skipped) >= _SCAN_BATCH:
+            self.flush()
+
+    def flush(self) -> None:
+        now = self._now
+        self._conn.executemany(
+            """
+            INSERT INTO items (id, source, kind, content_hash, size, mtime_ns, status, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
+            ON CONFLICT(id) DO UPDATE SET
+                source = excluded.source, kind = excluded.kind, content_hash = excluded.content_hash,
+                size = excluded.size, mtime_ns = excluded.mtime_ns, status = 'pending', attempts = 0,
+                result_json = NULL, error = NULL, check_failures_json = NULL, needs_review = 0,
+                input_tokens = 0, output_tokens = 0, run_id = NULL, run_mode = NULL,
+                config_hash = NULL, batch_id = NULL, updated_at = excluded.updated_at
+            """,
+            ((r.id, _sources(r), r.kind, r.content_hash, r.size, r.mtime_ns, now) for r in self._fresh),
+        )
+        self._conn.executemany(
+            "UPDATE items SET source = ?, size = ?, mtime_ns = ?, updated_at = ? WHERE id = ?",
+            ((_sources(r), r.size, r.mtime_ns, now, r.id) for r in self._touched),
+        )
+        self._conn.executemany(
+            """
+            INSERT INTO items (id, source, kind, size, mtime_ns, status, error, updated_at)
+            VALUES (?, ?, ?, ?, ?, 'skipped', ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                source = excluded.source, kind = excluded.kind, size = excluded.size,
+                mtime_ns = excluded.mtime_ns, status = 'skipped', error = excluded.error,
+                updated_at = excluded.updated_at
+            """,
+            ((r.id, _sources(r), r.kind, r.size, r.mtime_ns, r.skipped_reason, now) for r in self._skipped),
+        )
+        self._fresh.clear()
+        self._touched.clear()
+        self._skipped.clear()
 
 
 def _item_row(row: tuple) -> ItemRow:

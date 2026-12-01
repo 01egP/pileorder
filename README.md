@@ -9,6 +9,56 @@ attributes, tags — and get back one checked row per image. Each job is a confi
 > **Status: early development.** The pipeline is being built in stages; this README lists only what works
 > today. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design.
 
+## How it works
+
+pileorder processes **units**: one thing goes in, one checked row comes out. Today a unit is one image file, and
+the image can show anything — the config, not the code, decides which fields come back. A few shapes of jobs:
+
+- product photo → title, category from your list, color, alt text;
+- photo of a receipt → vendor, date, total;
+- screenshot → the values shown on it.
+
+The demo below is the one measured on real data; the other lines show what a config can ask for, not tested
+results. PDF documents, spreadsheet rows and several photos per unit are planned as new kinds of units: the
+engine works with units, not images, and each kind plugs in as an input adapter. `pileorder not-included` lists
+what is not there yet.
+
+## Demo: 50 clothing photos → catalog rows
+
+[`examples/clothing/`](examples/clothing/) is a complete job: 50 photos of second-hand clothes from a
+public-domain dataset ([source and license](examples/clothing/SOURCE.md)), a config asking for a title, a category
+from a list of ten, whether the item is for kids, color, material, alt text and tags, and the dataset's own labels
+to compare against.
+
+Run on `gpt-6-luna` (`reasoning_effort: low`, 6 photos per request, 4 requests at a time), December 2026:
+
+| | |
+|---|---|
+| Processed | 50 of 50, 0 failed, 1 sent to review |
+| Tokens | 22,923 in / 3,304 out — about 460 in / 66 out per photo |
+| Cost | $0.0039 for the 50 photos — **about $0.08 per 1,000 photos** at the model's list prices |
+| Time | about 0.4 s per photo at 4 parallel requests (limited by the API key's rate limits, not by pileorder) |
+| `category` vs the dataset's label | 46 / 50 |
+| `for_kids` vs the dataset's label | 44 / 50 |
+
+Of the four category mismatches, two are arguably the label's fault (a blazer labelled `Longsleeve`, a utility
+jacket labelled `Shirt` — the model said `Outerwear`), one is a sundress-like item labelled `Skirt`, and one is a
+pair of tights labelled `Pants`: the model found no category that fits, answered `Other`, and the row was marked
+for review instead of being forced into a wrong category. Four of the six `for_kids` mismatches are items the
+dataset calls adult that the model took for children's (among them shoes with a monster-truck print and pink plush
+boots); two go the other way. `python examples/clothing/score.py` prints every mismatch.
+
+A few result rows (`out/results.csv`, some columns left out):
+
+| title | category | for_kids | color | tags | needs_review |
+|---|---|---|---|---|---|
+| Black and white graphic T-shirt | T-Shirt | false | Black and white | short sleeve; graphic; colorblock | false |
+| Black two-button blazer | Outerwear | false | Black | blazer; two-button; notched lapels | false |
+| Pink embroidered ankle boots | Shoes | true | pink | ankle boots; embroidered; ribbon ties | false |
+| Navy footed tights | Other | false | navy | tights; footed | true — `category: no allowed value fits (escape value)` |
+
+The dry-run estimate for this job was 23,429 input tokens before any call; the real runs used 22,923.
+
 ## What works now
 
 - **Job config in YAML**, validated up front with clear errors. Field types: `string`, `integer`, `number`,
@@ -36,18 +86,36 @@ Default prices for common models are packaged with a date; set `model.price` in 
 or prices changed. They are a dated snapshot for estimates only — check the provider's pricing page before
 quoting costs. pileorder is an independent project, not affiliated with or endorsed by OpenAI.
 
+## Reliability and scale
+
+- The manifest (SQLite) is the only state: every stage can be stopped and re-run, and a crash loses only the
+  requests in flight.
+- Tested without an API key against a fake model that drops, duplicates, mistypes and refuses answers: retries
+  reach only the missing units, and none is processed twice.
+- Scale test (`uv run pytest -m slow`): 100,000 units through `scan → sample → run → export` with the fake model.
+  Time grows linearly with the number of units (the whole engine overhead is about 12 s per 100,000 on a laptop;
+  real runs are bound by the model API). Images in memory are capped by `concurrency × chunk_size`; what grows with
+  the pile is bookkeeping of unit ids, about 0.2 KB per unit. Export streams from the database.
+
 ## Quick start
+
+Try the demo (needs an OpenAI API key, or any OpenAI-compatible endpoint via `OPENAI_BASE_URL`; the whole demo
+costs well under one cent):
 
 ```bash
 uv tool install .                      # from a clone of this repository
+cd examples/clothing
 export OPENAI_API_KEY=...              # or put it in a .env file next to job.yaml
 pileorder scan   -c job.yaml
-pileorder sample -c job.yaml --n 30    # read out/report.md
+pileorder sample -c job.yaml --n 20    # read out/report.md
 pileorder run    -c job.yaml
-pileorder export -c job.yaml
+pileorder export -c job.yaml           # out/results.csv, out/results.json
+python score.py                        # compare with the dataset's labels
 ```
 
-A minimal `job.yaml`:
+No key yet? `pileorder sample -c job.yaml --n 20 --dry-run` shows the requests' estimated tokens and cost.
+
+For your own photos, a minimal `job.yaml`:
 
 ```yaml
 job: product-photos
@@ -67,7 +135,7 @@ fields:
 ## Not included yet
 
 Run `pileorder not-included` for the current list (PDFs, spreadsheet rows, several photos per unit, a review
-sheet, a database writer, an HTML report, Batch API mode). A demo on a public dataset is next.
+sheet, a database writer, an HTML report, Batch API mode).
 
 ## Development
 
@@ -75,9 +143,11 @@ Requires [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
-uv run pytest
+uv run pytest            # fast tests, no API key
+uv run pytest -m slow    # scale test, about a minute and a half
 ```
 
 ## License
 
-MIT
+MIT. The demo photos in `examples/clothing/photos/` are public domain (CC0), see
+[SOURCE.md](examples/clothing/SOURCE.md).
