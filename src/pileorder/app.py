@@ -20,7 +20,7 @@ from pileorder.job import JobCompiler
 from pileorder.manifest import ManifestStore
 from pileorder.models import JobSpec, Money, RunPlan, RunResult, ScanReport, Usage
 from pileorder.providers import PROVIDERS, DryRunProvider, create_provider
-from pileorder.providers.tokens import text_tokens
+from pileorder.providers.tokens import estimate_note, text_tokens
 from pileorder.report import RENDERERS, CostEstimator, ReportBuilder
 
 # The composition root imports every registry, so all planned stubs are known (see `not-included`).
@@ -101,7 +101,7 @@ class Pipeline:
         on_progress: Callable[[Progress], None] | None,
     ) -> RunResult:
         if dry_run:
-            provider = DryRunProvider()
+            provider = DryRunProvider(self.spec.model.name, self.spec.fields)
         elif provider is None:
             provider = create_provider(self.spec.model)
         concurrency = self.spec.batching.concurrency
@@ -123,7 +123,9 @@ class Pipeline:
             if orchestrator.last_result is None:
                 raise
             return self._priced(orchestrator.last_result)
-        if not dry_run:
+        if dry_run:
+            result = replace(result, estimate_note=estimate_note(self.spec.model.name))
+        else:
             self.store.sync_duplicates()
         return self._priced(result)
 

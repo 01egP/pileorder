@@ -28,6 +28,8 @@ attributes, tags — and get back one checked row per image. Each job is a confi
 - `pileorder export` — `results.csv` / `.json` / `.jsonl`, one row per unit with `needs_review` and the reasons.
 - `pileorder status` — unit counts by status and what has been spent so far.
 - `--dry-run` on `sample` / `run` — build the requests and estimate tokens and cost without an API key.
+  Images are counted with each model's documented scheme; an unknown model gets a rough, high estimate.
+  The sample measures the real numbers.
 
 Models: OpenAI (vision + structured outputs), or any OpenAI-compatible endpoint via `OPENAI_BASE_URL`.
 Default prices for common models are packaged with a date; set `model.price` in the config if yours is missing
