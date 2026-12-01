@@ -7,13 +7,13 @@ a database writer and a Batch API mode.
 > **Status (M1 in progress).** This document describes the whole design; not all of it is built yet.
 >
 > - **Built:** core types (`models/`, `interfaces.py`, `errors.py`), plug registries with planned stubs
->   (`plugins.py`), config compiler and response schema (`job/`), SQLite manifest (`manifest/`), images
->   adapter, `Scanner`; the run engine — `RunPlanner`, `Orchestrator`, `ChunkWorker` with its seven actions,
->   `RetryPolicy` with shrinking retry rounds, fake and dry-run providers; `Pipeline` facade with `scan`,
->   `sample`, `run`, `status`; CLI `scan`, `status`, `not-included`.
-> - **Designed, not built yet (M1):** OpenAI provider, checks (the `RunChecks` action runs with an empty
->   check set until then), CSV / JSON exporters, markdown report and cost estimate, CLI `sample`, `run`,
->   `export`.
+>   (`plugins.py`), config compiler, response schema and price resolution (`job/`), SQLite manifest
+>   (`manifest/`), images adapter, `Scanner`; the run engine — `RunPlanner`, `Orchestrator`, `ChunkWorker` with
+>   its seven actions, `RetryPolicy` with shrinking retry rounds; providers `openai`, `dry-run`, `fake`; field
+>   checks (`checks/`); CSV / JSON / JSONL export (`export/`); markdown sample report with measured cost and
+>   projection (`report/`); `Pipeline` facade; CLI `scan`, `sample`, `run`, `status`, `export`, `not-included`.
+> - **Designed, not built yet (M1):** the demo on a public dataset (`examples/`), the 10⁵-unit scale test,
+>   README with the demo and the cost per 1,000 units.
 > - **Planned for later milestones:** run `pileorder not-included`.
 
 ## 0. Idea: frame first, clay second, face last
@@ -201,27 +201,44 @@ ChunkAction       name: str
   a non-transient provider error (bad key, unknown model) → the run stops, units stay `pending`.
 
 ### `providers/`
-- `openai.py` (M1) — `AsyncOpenAI`, strict `response_format`, SDK retries honouring `retry-after`,
-  refusal / empty content → `ProviderResponse` with reason (never raises for one bad chunk).
+- `openai_chat.py` (M1) — `AsyncOpenAI` Chat Completions, strict `response_format` (JSON Schema), images inline
+  as base64 data URLs, SDK retries honouring `retry-after` (5 by default). Refusal, empty / cut-off /
+  unparseable content → `ProviderResponse` with the reason (never raises for one bad answer). SDK errors still
+  failing after retries: bad key, no access, unknown model, no quota left → `ProviderError(transient=False)`
+  (the run stops); anything else, a rejected input included → `transient=True` (the request's units retry in
+  smaller requests, so one image the API rejects ends up failing alone). `temperature` and `reasoning_effort`
+  are sent only when the config sets them (reasoning models accept only their default temperature); both are
+  part of `semantic_hash`. The key comes from `OPENAI_API_KEY`; `OPENAI_BASE_URL` (read by the SDK) points it at
+  any OpenAI-compatible endpoint. A `.env` next to the config or in the working directory is read without
+  overriding the environment.
+- Every provider factory takes the job's `ModelSpec` (`providers.create_provider`).
 - `dry_run.py` (M1) — builds the request, estimates tokens, returns nothing. `--dry-run` = this provider.
 - `fake.py` (M1, used by tests and the demo-without-key) — scripted responses: missing ids, junk JSON, 429.
 - `anthropic.py` (stub), batch mode (stub → M4).
 
 ### `checks/`
-- `required`, `type` (number / integer / boolean / date), `enum` (trim + casefold, O(1) lookup in the
-  compiled dict; difflib suggestion only on a miss; escape value → review), `limits` (`max_words`,
-  `max_items`, length), `regex` (compiled once in the compiler).
-- `CheckRegistry.for_field(field) -> [FieldCheck]` — built once in the compiler.
+- `required` (present and non-empty), `type` (formats the schema cannot express: a real `YYYY-MM-DD` date, a
+  finite number), `enum` (trim + casefold, O(1) lookup in the compiled dict; difflib suggestion only on a miss,
+  the value is never replaced; escape value → review), `limits` (`max_words`, `max_length` — per item for
+  lists — and `max_items`), `regex` (full match, compiled once in the compiler).
+- `build_checks(spec)` — field name → the checks that apply, built once per run and handed to `RunChecks`.
 
 ### `report/`
-- `CostEstimator` + `PriceTable` (packaged `prices.yaml` with `as_of` date; config may override).
-  Measured cost per unit from sample, projection for all pending units, time from measured throughput.
-- `ReportBuilder` — collects `ReportData` from the manifest.
-- Renderers: `markdown` (M1), `html` with thumbnails (stub → M1.5).
+- Prices: packaged `data/prices.yaml` (USD per 1M tokens, with an `as_of` date; a dated model name uses its
+  base name's entry), resolved by the compiler into `ModelSpec.price`; `model.price` in the config overrides
+  it. Not part of `semantic_hash`. Unknown model and no override → no cost is shown, the report says why.
+- `CostEstimator` — usage → `Money`. Measured cost per unit from the sample, projection for every unit a full
+  `run` would still process, time from the sample's measured throughput; share of input tokens spent on the
+  shared system prompt + schema.
+- `ReportBuilder` — collects `ReportData` from the manifest (sample rows streamed, table cut at 100 rows).
+- Renderers: `md` → `report.md` in `output.dir` (M1), `html` with thumbnails (stub → M1.5).
 
 ### `export/`
 - `csv` (lists joined with `; `, `needs_review` column), `json` / `jsonl` (M1). All exporters stream rows
-  from a manifest cursor (`json` writes the array incrementally) — memory stays flat in N.
+  from a manifest cursor (`json` writes the array incrementally) — memory stays flat in N. One row per
+  processed unit (done and failed, duplicates included, by id): `id`, `status`, the fields, `needs_review`,
+  `review_reasons`, `error`. Files are written under a temporary name and renamed, so an interrupted export
+  never leaves a half file. `results.<ext>` in `output.dir`.
 - `review_csv` (stub → M2), `db` (stub → M2).
 
 ### `app.py` — `Pipeline` facade (composition root)

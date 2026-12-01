@@ -49,11 +49,20 @@ class RawInput(_Strict):
         return out
 
 
+class RawPrice(_Strict):
+    input_per_1m: float = Field(ge=0, description="USD per one million input tokens")
+    output_per_1m: float = Field(ge=0, description="USD per one million output tokens")
+
+
 class RawModel(_Strict):
     provider: str = "openai"
     name: str
+    price: RawPrice | None = None  # overrides the packaged price table
     image_max_side: int = Field(768, ge=64, le=4096)
-    temperature: float = Field(0, ge=0, le=2)
+    # Sent only when set: reasoning models accept only their default temperature.
+    temperature: float | None = Field(None, ge=0, le=2)
+    # Reasoning models: how much they think before answering (billed as output tokens). Unset = model default.
+    reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"] | None = None
     enum_in_schema_max: int = Field(100, ge=1, description="Longer enum lists are checked locally instead.")
 
 
