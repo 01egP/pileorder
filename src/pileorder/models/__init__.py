@@ -19,6 +19,7 @@ from pileorder.models.job import (
     JobSpec,
     ModelSpec,
     OutputSpec,
+    Price,
 )
 from pileorder.models.run import Money, ReportData, RunMode, RunPlan, RunResult, ScanReport
 from pileorder.models.unit import (
@@ -49,6 +50,7 @@ __all__ = [
     "Money",
     "OutputSpec",
     "Part",
+    "Price",
     "ProviderResponse",
     "ReportData",
     "RunMode",
