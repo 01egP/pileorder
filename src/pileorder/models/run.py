@@ -76,13 +76,15 @@ class RunResult:
     requests: int = 0
     interrupted: bool = False
     dry_run: bool = False
+    estimate_note: str = ""  # dry run: how the tokens were estimated
 
     def summary(self) -> str:
         cost = f", cost {self.cost}" if self.cost else ""
         if self.dry_run:
+            note = f"\n({self.estimate_note})" if self.estimate_note else ""
             return (
                 f"{self.mode.value} dry run: {self.requests} requests would be sent; estimated "
-                f"{self.usage.input_tokens} in / {self.usage.output_tokens} out tokens{cost}"
+                f"{self.usage.input_tokens} in / {self.usage.output_tokens} out tokens{cost}{note}"
             )
         stopped = " (stopped early; re-run to continue)" if self.interrupted else ""
         return (

@@ -258,7 +258,8 @@ def test_dry_run_estimates_without_touching_the_manifest(pipeline):
     before = pipeline.status()
     result = pipeline.run(dry_run=True)
     assert result.dry_run and result.requests == 3
-    assert result.usage.input_tokens > 10 * 85  # at least one image tile per unit
+    assert result.usage.input_tokens > 10  # images and prompt counted
+    assert "rough" in result.estimate_note  # test-model has no documented image scheme
     assert result.usage.output_tokens > 0
     assert pipeline.status() == before
     assert "would be sent" in result.summary()

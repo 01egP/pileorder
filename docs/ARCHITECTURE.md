@@ -213,6 +213,9 @@ ChunkAction       name: str
   overriding the environment.
 - Every provider factory takes the job's `ModelSpec` (`providers.create_provider`).
 - `dry_run.py` (M1) — builds the request, estimates tokens, returns nothing. `--dry-run` = this provider.
+  `tokens.py` counts images per model: 32-px patches × model multiplier (newer models) or 512-px tiles
+  (older ones), from OpenAI's guide or measured on live runs; unknown models get the highest multiplier and a
+  "rough" note. Output is sized from the field limits.
 - `fake.py` (M1, used by tests and the demo-without-key) — scripted responses: missing ids, junk JSON, 429.
 - `anthropic.py` (stub), batch mode (stub → M4).
 
