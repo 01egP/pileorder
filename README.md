@@ -19,9 +19,8 @@ the image can show anything — the config, not the code, decides which fields c
 - screenshot → the values shown on it.
 
 The demo below is the one measured on real data; the other lines show what a config can ask for, not tested
-results. Spreadsheet rows are planned as a new kind of unit: the engine works with units, not images, and each
-kind plugs in as an input adapter (images and PDF documents are there now). `pileorder not-included` lists
-what is not there yet.
+results. The engine works with units, not images: each kind plugs in as an input adapter — image files, PDF
+documents and spreadsheet rows are there now. `pileorder not-included` lists what is not there yet.
 
 ## Demo: 50 clothing photos → catalog rows
 
@@ -75,6 +74,13 @@ The dry-run estimate for this job was 23,429 input tokens before any call; the r
   (`image` keeps the layout of tables and forms). A document over 10 pages is split into 10-page units
   (`report.pdf#p11-20`), and `scan` says which documents were split. Password-protected or broken files are
   skipped with a reason. A synthetic invoice set to try it on is in `examples/invoices/`.
+- **Spreadsheet rows** — `input.adapter: csv`: one row = one unit, its id from the column you name
+  (`csv.id_column`), so results join back to your sheet. `text_columns` go to the model as `column: value`
+  lines; `image_url_column` adds the row's photo, downloaded at run time (timeout, size cap, retries) and cached
+  once per URL. A link that fails fails only its row, with the reason (`HTTP 404`); `run --retry-failed` tries
+  again. Rows with an empty or repeated id are skipped with a reason; editing one row sends only that row back
+  to the queue. Delimiter and encoding are set in the config. A synthetic listing sheet is in
+  `examples/products/`.
 - **Folder names as knowledge** — `input.path_hint: parents` adds a line like `Path: Shoes/Running` to each unit
   (a hint: the photo wins when they disagree); `input.path_fields` fills a field straight from the path with a
   regex, without the model and without tokens, and checks it like any other field. Both are off by default:
@@ -88,7 +94,9 @@ The dry-run estimate for this job was 23,429 input tokens before any call; the r
 - **Checks** on every answer: required fields, dates, values from your list (with the closest value suggested,
   never silently replaced), word / item / length limits, regex. A unit that fails a check is kept and marked
   `needs_review`.
-- `pileorder export` — `results.csv` / `.json` / `.jsonl`, one row per unit with `needs_review` and the reasons.
+- `pileorder export` — `results.csv` / `.json` / `.jsonl`, one row per unit with `needs_review` and the reasons,
+  and the **review sheet** `review.csv` (format `review`): one line per thing to check — `id, source, field,
+  value, reason, suggestion` for each failed check, and a line with the error for each failed unit.
 - `pileorder status` — unit counts by status and what has been spent so far.
 - `--dry-run` on `sample` / `run` — build the requests and estimate tokens and cost without an API key.
   Images are counted with each model's documented scheme; an unknown model gets a rough, high estimate.
@@ -126,7 +134,7 @@ Then run the demo from a clone of this repository:
 ```bash
 git clone https://github.com/01egP/pileorder.git
 cd pileorder/examples/clothing
-export OPENAI_API_KEY=...              # or put it in a .env file next to job.yaml
+export OPENAI_API_KEY=...              # or a .env next to job.yaml or at the repository root
 pileorder scan   -c job.yaml
 pileorder sample -c job.yaml --n 20    # read out/report.md
 pileorder run    -c job.yaml
@@ -155,8 +163,7 @@ fields:
 
 ## Not included yet
 
-Run `pileorder not-included` for the current list (spreadsheet rows, a review sheet, a database writer,
-an HTML report, Batch API mode).
+Run `pileorder not-included` for the current list (a database writer, an HTML report, Batch API mode).
 
 ## Development
 

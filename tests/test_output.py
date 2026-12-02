@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import json
 import os
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
@@ -12,10 +13,10 @@ from typer.testing import CliRunner
 
 from pileorder.app import Pipeline
 from pileorder.cli import app
-from pileorder.env import load_env_file
+from pileorder.env import env_files, load_env_file
 from pileorder.job import JobCompiler
 from pileorder.job.prices import packaged_price
-from pileorder.models import Price, Usage
+from pileorder.models import ChunkRequest, Price, ProviderResponse, Usage
 from pileorder.providers import FakeProvider
 from pileorder.report import CostEstimator
 
@@ -102,8 +103,51 @@ def test_export_rejects_a_planned_format_before_writing(pipeline):
     from pileorder.errors import NotYetAvailable
 
     with pytest.raises(NotYetAvailable, match="planned for M2"):
-        pipeline.export(["csv", "review"])
+        pipeline.export(["csv", "db"])
     assert not (pipeline.spec.output.dir / "results.csv").exists()
+
+
+class _ShoeProvider(FakeProvider):
+    """The fake, but the first unit of every request answers the category 'Shoe' (not in the list)."""
+
+    async def send(self, request: ChunkRequest) -> ProviderResponse:
+        response = await super().send(request)
+        if not response.items:
+            return response
+        first = {**response.items[0], "category": "Shoe"}
+        return replace(response, items=(first, *response.items[1:]))
+
+
+def _review_rows(path) -> list[dict[str, str]]:
+    with path.open(encoding="utf-8", newline="") as fh:
+        return list(csv.DictReader(fh))
+
+
+def test_review_sheet_has_a_line_per_failed_check_and_per_failed_unit(write_config, images):
+    # The list is checked locally (not in the schema), so 'Shoe' reaches the check and gets a suggestion.
+    local_list = "values_file: ./categories.txt\n    in_schema: 'no'"
+    text = _price_config(FAKE).replace("values_file: ./categories.txt", local_list)
+    with Pipeline.from_config(write_config(text)) as p:
+        p.scan()
+        p.run(provider=_ShoeProvider(poison={images[1]}))
+        (path,) = p.export(["review"])
+    assert path.name == "review.csv"
+    rows = _review_rows(path)
+    assert list(rows[0]) == ["id", "source", "field", "value", "reason", "suggestion"]
+    assert [r["id"] for r in rows if r["field"] == "title"] == [i for i in images if i != images[1]]
+    [failed] = [r for r in rows if r["id"] == images[1]]
+    assert failed["source"] == images[1] and failed["field"] == "" and failed["reason"].startswith("failed: ")
+    shoe = [r for r in rows if r["field"] == "category" and r["value"] == "Shoe"]
+    assert shoe and all(r["suggestion"] == "Shoes" for r in shoe)
+    assert all(r["reason"] for r in rows)
+
+
+def test_review_sheet_is_empty_when_nothing_needs_a_look(write_config, images):
+    with Pipeline.from_config(write_config(FAKE.replace("max_words: 1", "max_words: 6"))) as p:
+        p.scan()
+        p.run(provider=FakeProvider())
+        (path,) = p.export(["review"])
+    assert path.read_text(encoding="utf-8").splitlines() == ["id,source,field,value,reason,suggestion"]
 
 
 def test_run_result_carries_the_cost_from_the_config_price(pipeline):
@@ -168,6 +212,41 @@ def test_env_file_sets_missing_variables_only(tmp_path, monkeypatch):
     assert load_env_file(env) == ["PILEORDER_TEST_A"]
     assert os.environ["PILEORDER_TEST_A"] == "one" and os.environ["PILEORDER_TEST_B"] == "kept"
     monkeypatch.delenv("PILEORDER_TEST_A")
+
+
+def test_env_files_walk_up_to_the_repository_root(tmp_path):
+    repo = tmp_path / "repo"
+    job = repo / "examples" / "shop"
+    job.mkdir(parents=True)
+    (repo / ".git").mkdir()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    assert env_files(job, elsewhere) == [
+        job / ".env",
+        repo / "examples" / ".env",
+        repo / ".env",  # the root: one .env for every job in the repository
+        elsewhere / ".env",
+    ]
+    assert env_files(job, repo) == [job / ".env", repo / "examples" / ".env", repo / ".env"]
+
+
+def test_env_files_outside_a_repository_stay_in_the_config_folder(tmp_path):
+    job = tmp_path / "a" / "b"
+    job.mkdir(parents=True)
+    assert env_files(job, job) == [job / ".env"]  # no walk up to a home folder's .env
+
+
+def test_root_env_serves_a_job_in_a_subfolder(tmp_path, monkeypatch):
+    monkeypatch.delenv("PILEORDER_TEST_ROOT", raising=False)
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".env").write_text("PILEORDER_TEST_ROOT=root\n", encoding="utf-8")
+    job = tmp_path / "examples" / "shop"
+    job.mkdir(parents=True)
+    (job / ".env").write_text("PILEORDER_TEST_ROOT=near\n", encoding="utf-8")
+    for env in env_files(job, tmp_path):
+        load_env_file(env)
+    assert os.environ["PILEORDER_TEST_ROOT"] == "near"  # the nearest file wins
+    monkeypatch.delenv("PILEORDER_TEST_ROOT")
 
 
 def test_cli_sample_run_export(write_config, images, job_dir):

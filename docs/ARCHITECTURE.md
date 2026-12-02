@@ -16,7 +16,8 @@ a database writer and a Batch API mode.
 >   the demo on a public dataset (`examples/clothing/`) and the 10⁵-unit scale test (`tests/test_scale.py`,
 >   `pytest -m slow`).
 > - **Built (M2 so far):** grouped units (`group_by: folder / regex`, `max_images_per_unit`), the path as a hint
->   (`path_hint`) and fields taken from the path (`path_fields`).
+>   (`path_hint`) and fields taken from the path (`path_fields`); PDF documents (`adapters/pdf.py`, 10-page split);
+>   spreadsheet rows with image links (`adapters/csv_rows.py`); the review sheet (`export/review.py`).
 > - **Planned for later milestones:** run `pileorder not-included`.
 
 ## 0. Idea: frame first, clay second, face last
@@ -63,7 +64,7 @@ graph TD
     APP --> EXP[Exporters]
     APP --> REP[ReportBuilder → Renderer]
 
-    SCAN -->|InputAdapter| ADP[adapters/: images · pdf · csv*]
+    SCAN -->|InputAdapter| ADP[adapters/: images · pdf · csv]
     SCAN --> MAN[(ManifestStore — SQLite)]
     PLAN --> MAN
     ORCH --> WRK[ChunkWorker: workflow of ChunkActions]
@@ -145,7 +146,7 @@ ChunkAction       name: str
   values**, not the `values_file` path — editing the list must trip the `run` guard.
 - `schema_builder.py` — `FieldSpec[]` → JSON Schema for strict structured output
   (`{"items": [{"id", <fields>}]}`, all keys required, optional = nullable, `additionalProperties: false`).
-- Rejects planned keys with `NotYetAvailable("spreadsheet rows (csv input)", "M2")` — the key is known, the feature isn't.
+- Rejects planned keys with `NotYetAvailable("database export", "M2")` — the key is known, the feature isn't.
 
 ### `adapters/`
 - `images.py` (M1) — recursive scan, extensions, size guard, hash; `load()` resizes to `image_max_side`.
@@ -165,7 +166,27 @@ ChunkAction       name: str
   The manifest counts one file per unit, so the planner's image cap cannot see page images: for `auto` / `image`
   the compiler lowers `chunk_size` to `max_images_per_request // 10` (at least 1) — a rule in the compiler
   instead of an image count in the core.
-- `csv_rows.py` (stub → M2).
+- `csv_rows.py` (M2) — one spreadsheet row = one unit; `input.path` is the CSV file, the id is the row's value in
+  `csv.id_column` (stripped). File-only options (`extensions`, `group_by`, `path_hint`, `path_fields`) are
+  refused for it in the config. `scan()` streams the file once; each row's `content_hash` is sha256 of the columns
+  sent, with their names (`text_columns` non-empty cells + the image URL), taken during that pass and carried on
+  the entry (`RowEntry(ScanEntry)` with `row_hash`; `fingerprint()` returns it) — the row is never read twice at
+  scan. `size` / `mtime_ns` of a row entry are the length of that material and a 64-bit stamp of its hash, so the
+  Scanner's `(size, mtime_ns)` cache works per row: saving the file re-queues only the rows whose sent content
+  changed (other columns, row order and line endings do not count). Empty id, a repeated id (the first row wins;
+  the repeat is recorded as `<id>#row<N>`), a row with nothing to send, or an image cell that is not an http(s)
+  link → skipped with the reason; blank lines are not rows.
+  `load()` finds a row by **byte offset**: an index id → offset is built once per process (one pass, under a
+  lock) and rebuilt when the file's size / mtime change; a binary line reader feeds `csv.reader`, which pulls
+  exactly the lines a record needs, so quoted multi-line cells keep correct offsets (hence ASCII-compatible
+  encodings only — utf-8 with or without BOM, cp1251, latin-1…; utf-16 is refused). A row whose content no
+  longer matches its `content_hash` fails with "scan again" rather than send other content under its id.
+  Text goes as `column: value` lines (cut at `max_text_chars` with a note). The image is downloaded in `load()`
+  (stdlib `urllib`; timeout 30 s, `max_file_mb` cap, 3 attempts on network errors and HTTP 408/425/429/5xx),
+  verified with Pillow and kept in `<state_dir>/downloads/<sha256(url)>` (written under a temporary name and
+  renamed): one fetch per URL per job; failures are not cached. A failed download raises `UnreadableInput`, so
+  only that row fails, with the reason in the manifest (`cannot load: image URL: HTTP 404`); `run --retry-failed`
+  tries again. A dry run downloads too — the image size drives its token estimate.
 - Grouping (M2) is built **inside** `images.py`: `scan()` yields one `ScanEntry` per unit with several
   `sources` — `none` (one file = one unit), `folder` (a folder's own files; files at the root are skipped),
   `regex` (named group `key` on the file name, across folders; names that don't match are skipped; holds the
@@ -181,7 +202,7 @@ ChunkAction       name: str
   compiler leaves such fields out of the response schema and the prompt (`JobSpec.model_fields`). When either
   is on, results depend on the path, so the Scanner does not link duplicates (`JobSpec.uses_path`).
 - `_files.py` — the folder walk and size guards shared by `images` and `pdf`.
-- `registry.py` — `ADAPTERS.register("images", ImagesAdapter)`, `register("pdf", PdfAdapter)`; `csv` registered as planned.
+- `registry.py` — `ADAPTERS.register("images", ImagesAdapter)`, `register("pdf", PdfAdapter)`, `register("csv", CsvRowsAdapter)`.
 
 ### `manifest/`
 - `ManifestStore` — open/create, `scan_writer()`, `select(status, mode, limit, seed)`, `commit_chunk(outcome)`
@@ -238,8 +259,10 @@ ChunkAction       name: str
   smaller requests, so one image the API rejects ends up failing alone). `temperature` and `reasoning_effort`
   are sent only when the config sets them (reasoning models accept only their default temperature); both are
   part of `semantic_hash`. The key comes from `OPENAI_API_KEY`; `OPENAI_BASE_URL` (read by the SDK) points it at
-  any OpenAI-compatible endpoint. A `.env` next to the config or in the working directory is read without
-  overriding the environment.
+  any OpenAI-compatible endpoint. `.env` files are read without overriding the environment, nearest first
+  (`env.env_files`): the config's folder and each parent up to the root of its git repository — so one `.env` at
+  the repository root serves every job in it — then the working directory. Outside a git repository only the
+  config's folder (no walk up to a home folder's `.env`).
 - Every provider factory takes the job's `ModelSpec` (`providers.create_provider`).
 - `dry_run.py` (M1) — builds the request, estimates tokens, returns nothing. `--dry-run` = this provider.
   `tokens.py` counts images per model: 32-px patches × model multiplier (newer models) or 512-px tiles
@@ -271,7 +294,11 @@ ChunkAction       name: str
   processed unit (done and failed, duplicates included, by id): `id`, `status`, the fields, `needs_review`,
   `review_reasons`, `error`. Files are written under a temporary name and renamed, so an interrupted export
   never leaves a half file. `results.<ext>` in `output.dir`.
-- `review_csv` (stub → M2), `db` (stub → M2).
+- `review` (M2, `review.py`) — `review.csv`: `id, source, field, value, reason, suggestion`, one line per failed
+  check and one per failed unit (empty field, `failed: <error>`), by id; streamed from
+  `ManifestStore.iter_review()` (`needs_review = 1 OR status = 'failed'`). `source` is relative to `input.path`
+  (the file name for a CSV input). The suggestion is a hint, never applied.
+- `db` (stub → M2).
 
 ### `app.py` — `Pipeline` facade (composition root)
 `Pipeline.from_config(path)` → compiles `JobSpec`, opens the manifest, picks plugs from registries.
@@ -309,10 +336,10 @@ not `output`, `concurrency`, input paths.
 | Feature | Plugs into | Milestone |
 |---|---|---|
 | PDF documents, 10-page split | `adapters/pdf.py` | M2 ✓ |
-| Spreadsheet rows | `adapters/csv_rows.py` | M2 |
+| Spreadsheet rows, image links | `adapters/csv_rows.py` | M2 ✓ |
 | Several photos per unit (group by folder / regex) | `adapters/images.py` + planner image cap per request | M2 ✓ |
 | Path as a hint; fields taken from the path | `engine/paths.py` + compiler (schema without path fields) | M2 ✓ |
-| Review sheet | `export/review_csv.py` (data already in manifest since M1) | M2 |
+| Review sheet | `export/review.py` (data already in manifest since M1) | M2 ✓ |
 | Database writer | `export/db.py` | M2 |
 | HTML report with thumbnails | `report/renderers/html.py` | M1.5 |
 | `init` scaffold | `cli` + `app.init()` + packaged example | M3 |
@@ -325,7 +352,7 @@ not `output`, `concurrency`, input paths.
 ## 8. Stub convention
 
 A planned plug is **registered** and raises `NotYetAvailable(feature, milestone)` on use. The CLI prints:
-`spreadsheet rows (csv input) is planned for M2 — not available in this version.` The README "Not included yet" list is
+`database export is planned for M2 — not available in this version.` The README "Not included yet" list is
 generated from the same registry, so claims never run ahead of code.
 
 Registries are `plugins.Registry` instances, one per socket (`ADAPTERS`, `PROVIDERS`, `EXPORTERS`,
@@ -393,6 +420,7 @@ split — O(C·F). Rules that keep it so (all in M1):
 | 6 | Seeded sample picked in Python (`random.Random(seed)`) | non-reproducible sample (SQLite `random()` has no seed) |
 | 7 | Enum check via compiled casefold dict; difflib only on a miss; regex compiled once | O(E) per value; recompiling per check |
 | 8 | Exporters stream from a cursor | O(N) memory on export |
+| 9 | CSV rows: hash taken in the one scan pass; at load an id → byte-offset index built once, then a seek per row | re-reading the file per row → O(N²) run |
 
 Correctness note found in the same pass: `semantic_hash` covers enum **values** (loaded content), not the
 `values_file` path.

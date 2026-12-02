@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import codecs
 import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 FIELD_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
-DEFAULT_EXTENSIONS = {"images": ["gif", "jpeg", "jpg", "png", "webp"], "pdf": ["pdf"]}
+DEFAULT_EXTENSIONS = {"images": ["gif", "jpeg", "jpg", "png", "webp"], "pdf": ["pdf"], "csv": ["csv"]}
 RESERVED_FIELD_NAMES = {"id", "source", "needs_review", "status"}
 PATH_FIELD_TYPES = {"string", "enum", "date"}  # a path holds text; numbers and booleans would need parsing rules
 
@@ -18,9 +19,27 @@ class _Strict(BaseModel):
 
 
 class RawCsvInput(_Strict):
-    id_column: str
+    id_column: str = Field(min_length=1)
     text_columns: list[str] = []
     image_url_column: str | None = None
+    delimiter: str = Field(",", min_length=1, max_length=1)
+    encoding: str = "utf-8"
+    max_text_chars: int = Field(20_000, ge=100, description="text per row; the rest is cut")
+
+    @model_validator(mode="after")
+    def _columns(self) -> RawCsvInput:
+        if not self.text_columns and not self.image_url_column:
+            raise ValueError("name the columns sent to the model: `text_columns`, `image_url_column` or both")
+        dupes = sorted({c for c in self.text_columns if self.text_columns.count(c) > 1})
+        if dupes:
+            raise ValueError(f"text_columns: column(s) listed twice: {', '.join(dupes)}")
+        try:
+            codec = codecs.lookup(self.encoding)
+        except LookupError:
+            raise ValueError(f"unknown encoding '{self.encoding}'") from None
+        if codec.name != "utf-8-sig" and "\n".encode(codec.name) != b"\n":
+            raise ValueError(f"encoding '{self.encoding}' is not supported: use utf-8 or another ASCII-compatible one")
+        return self
 
 
 class RawPdfInput(_Strict):
@@ -63,6 +82,10 @@ class RawInput(_Strict):
     def _grouping(self) -> RawInput:
         if self.pdf is not None and self.adapter != "pdf":
             raise ValueError("`pdf` settings are only for adapter: pdf")
+        if self.csv is not None and self.adapter != "csv":
+            raise ValueError("`csv` settings are only for adapter: csv")
+        if self.adapter == "csv":
+            self._csv_only()
         if self.adapter == "pdf" and self.group_by != "none":
             raise ValueError("group_by is for photos; a PDF document is already one unit (adapter: pdf)")
         if self.group_by == "regex":
@@ -85,6 +108,21 @@ class RawInput(_Strict):
         if dupes:
             raise ValueError(f"path_fields: field(s) listed twice: {', '.join(dupes)}")
         return self
+
+    def _csv_only(self) -> None:
+        """Rows have no files to group and no folders to hint at: file-only options are refused, not ignored."""
+        if self.csv is None:
+            raise ValueError("adapter: csv needs a `csv` block with at least `id_column` and `text_columns`")
+        file_only = {
+            "extensions": self.extensions is not None,
+            "group_by": self.group_by != "none",
+            "max_images_per_unit": self.max_images_per_unit is not None,
+            "path_hint": self.path_hint != "none",
+            "path_fields": bool(self.path_fields),
+        }
+        used = [name for name, on in file_only.items() if on]
+        if used:
+            raise ValueError(f"{', '.join(used)}: not for adapter: csv (a unit is a row, not a file)")
 
     @field_validator("extensions")
     @classmethod
