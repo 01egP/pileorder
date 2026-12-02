@@ -46,5 +46,5 @@ def test_planned_command_names_its_milestone():
 def test_not_included_lists_planned_features():
     result = runner.invoke(app, ["not-included"])
     assert result.exit_code == 0
-    for text in ("pdf input — M2", "review sheet", "Batch API mode", "HTML report"):
+    for text in ("spreadsheet rows (csv input) — M2", "review sheet", "Batch API mode", "HTML report"):
         assert text in result.output

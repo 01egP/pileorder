@@ -141,7 +141,7 @@ def test_missing_input_folder_is_a_config_error(write_config):
 @pytest.mark.parametrize(
     ("old", "new", "milestone"),
     [
-        ("  path: ./data", "  adapter: pdf\n  path: ./data", "M2"),
+        ("  path: ./data", "  adapter: csv\n  path: ./data", "M2"),
         ("  provider: openai", "  provider: anthropic", "later"),
     ],
 )

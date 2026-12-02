@@ -1,0 +1,44 @@
+# Demo job: header fields from invoices and receipts in PDF.
+# 10 synthetic documents (made by make_invoices.py — every name and number is made up); labels.csv holds the
+# true values. Typed pages go to the model as text, scanned pages as images; the 14-page document is split
+# into two units (pages 1–10 and 11–14).
+job: invoice-fields
+input:
+  adapter: pdf
+  path: ./docs
+  path_hint: relative_path     # scans/, mixed/, long/ — a hint only
+  pdf:
+    mode: auto                 # per page: text layer → text, scan → image
+model:
+  name: gpt-6-luna
+  reasoning_effort: low
+instructions: >
+  Each unit is an invoice or a receipt, or a part of a longer one (pages 11 and later of a document).
+  Read the header fields as printed; do not compute values that are not printed.
+  If the unit does not show a field (e.g. the total is on a page that is not in this unit), use null.
+fields:
+  - name: document_type
+    type: enum
+    required: true
+    values: [invoice, receipt, credit note]
+    escape_value: other
+  - name: vendor
+    type: string
+    required: true
+    description: The seller's company name as printed at the top.
+  - name: invoice_number
+    type: string
+    description: Document number as printed, e.g. "INV-2026-1191".
+  - name: invoice_date
+    type: date
+  - name: currency
+    type: enum
+    values: [EUR, GBP, USD]
+  - name: total
+    type: number
+    description: Total amount payable including VAT; null if the total is not in this unit.
+  - name: line_count
+    type: integer
+    description: Number of item lines in the table of this unit.
+batching:
+  concurrency: 4

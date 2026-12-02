@@ -63,7 +63,7 @@ graph TD
     APP --> EXP[Exporters]
     APP --> REP[ReportBuilder → Renderer]
 
-    SCAN -->|InputAdapter| ADP[adapters/: images · pdf* · csv*]
+    SCAN -->|InputAdapter| ADP[adapters/: images · pdf · csv*]
     SCAN --> MAN[(ManifestStore — SQLite)]
     PLAN --> MAN
     ORCH --> WRK[ChunkWorker: workflow of ChunkActions]
@@ -145,13 +145,27 @@ ChunkAction       name: str
   values**, not the `values_file` path — editing the list must trip the `run` guard.
 - `schema_builder.py` — `FieldSpec[]` → JSON Schema for strict structured output
   (`{"items": [{"id", <fields>}]}`, all keys required, optional = nullable, `additionalProperties: false`).
-- Rejects planned keys with `NotYetAvailable("pdf adapter", "M2")` — the key is known, the feature isn't.
+- Rejects planned keys with `NotYetAvailable("spreadsheet rows (csv input)", "M2")` — the key is known, the feature isn't.
 
 ### `adapters/`
 - `images.py` (M1) — recursive scan, extensions, size guard, hash; `load()` resizes to `image_max_side`.
   `scan()` yields `size` and `mtime_ns` with each entry; the Scanner rehashes only entries whose
   `(size, mtime_ns)` differ from the manifest. `load()` is CPU-bound and is called via `asyncio.to_thread`.
-- `pdf.py` (stub → M2), `csv_rows.py` (stub → M2).
+- `pdf.py` (M2, `pypdfium2` — Apache/BSD; not PyMuPDF, AGPL) — one document = one unit; a document over
+  10 pages is split into 10-page units whose id carries the range: `a.pdf#p11-20` (ADR-011 — the range lives in
+  the id, so `Unit`, the manifest and the planner stay as they are; a document of up to 10 pages keeps the plain
+  path). `content_hash` of a part = sha256 of the file hash plus the range, so the parts of one document are never
+  duplicates of each other, while copies of a document still are, part by part. `scan()` opens each file to count
+  pages (unreadable / password-protected / no pages → skipped with the reason) and reports the split through
+  the optional `scan_notes()` hook (`Pipeline.scan` adds it to `ScanReport.notes`). `load()` decides **per page**
+  (`pdf.mode: auto`): a page with at least `min_text_chars` non-space characters goes as text, otherwise it is
+  rendered to fit `image_max_side` and goes as a JPEG; `text` / `image` force one way. Each page starts with
+  "Page N:" (numbered as in the whole document); text pages in a row go as one text part (one document text between
+  images); text over `max_text_chars` per unit is cut with a note to the model. PDFium is not thread-safe and `load()` runs in worker threads: every PDFium call holds one module lock.
+  The manifest counts one file per unit, so the planner's image cap cannot see page images: for `auto` / `image`
+  the compiler lowers `chunk_size` to `max_images_per_request // 10` (at least 1) — a rule in the compiler
+  instead of an image count in the core.
+- `csv_rows.py` (stub → M2).
 - Grouping (M2) is built **inside** `images.py`: `scan()` yields one `ScanEntry` per unit with several
   `sources` — `none` (one file = one unit), `folder` (a folder's own files; files at the root are skipped),
   `regex` (named group `key` on the file name, across folders; names that don't match are skipped; holds the
@@ -159,14 +173,15 @@ ChunkAction       name: str
   stable path order, `max_images_per_unit` keeps the first N; oversized / empty / over-the-cap members are
   `dropped` and listed by `scan`. A group's scan-cache key is the total size plus a stamp of every member's
   name, size and mtime; `content_hash` = hash of the sorted member hashes (a one-photo group = that photo).
-  The planned separate `UnitGrouper` socket was not needed yet: PDF pages are split, not grouped, and CSV rows
+  The planned separate `UnitGrouper` socket was not needed: PDF pages are split, not grouped, and CSV rows
   carry their own id — extract it if a second adapter ever groups files.
 - Path settings (M2) live in the engine, not in an adapter (`engine/paths.py`), so every adapter gets them:
   a unit's path is its first file relative to `input.path`. `LoadPayloads` adds `TextPart("Path: …")` before
   the unit's content; the `FillPathFields` action fills `path_fields` after validation, before checks; the
   compiler leaves such fields out of the response schema and the prompt (`JobSpec.model_fields`). When either
   is on, results depend on the path, so the Scanner does not link duplicates (`JobSpec.uses_path`).
-- `registry.py` — `ADAPTERS.register("images", ImagesAdapter)`; `pdf` / `csv` registered as planned.
+- `_files.py` — the folder walk and size guards shared by `images` and `pdf`.
+- `registry.py` — `ADAPTERS.register("images", ImagesAdapter)`, `register("pdf", PdfAdapter)`; `csv` registered as planned.
 
 ### `manifest/`
 - `ManifestStore` — open/create, `scan_writer()`, `select(status, mode, limit, seed)`, `commit_chunk(outcome)`
@@ -285,14 +300,15 @@ Maps `PileorderError`s to clean messages and exit codes; never prints a tracebac
    requeued or marked `failed`.
 6. `export` → files in `output.dir`; `status` any time.
 
-`semantic_hash` covers model, instructions, fields, examples, grouping and path-hint / path-field settings —
+`semantic_hash` covers model, instructions, fields, examples, grouping and path-hint / path-field settings, and
+for PDF jobs only the `pdf` settings (so the hash of image jobs did not change) —
 not `output`, `concurrency`, input paths.
 
 ## 7. Where the "face features" go (extension map)
 
 | Feature | Plugs into | Milestone |
 |---|---|---|
-| PDF documents, 10-page split | `adapters/pdf.py` | M2 |
+| PDF documents, 10-page split | `adapters/pdf.py` | M2 ✓ |
 | Spreadsheet rows | `adapters/csv_rows.py` | M2 |
 | Several photos per unit (group by folder / regex) | `adapters/images.py` + planner image cap per request | M2 ✓ |
 | Path as a hint; fields taken from the path | `engine/paths.py` + compiler (schema without path fields) | M2 ✓ |
@@ -309,7 +325,7 @@ not `output`, `concurrency`, input paths.
 ## 8. Stub convention
 
 A planned plug is **registered** and raises `NotYetAvailable(feature, milestone)` on use. The CLI prints:
-`pdf input is planned for M2 — not available in this version.` The README "Not included yet" list is
+`spreadsheet rows (csv input) is planned for M2 — not available in this version.` The README "Not included yet" list is
 generated from the same registry, so claims never run ahead of code.
 
 Registries are `plugins.Registry` instances, one per socket (`ADAPTERS`, `PROVIDERS`, `EXPORTERS`,
