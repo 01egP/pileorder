@@ -10,7 +10,15 @@ from types import TracebackType
 
 from pileorder.adapters import ADAPTERS
 from pileorder.checks import build_checks
-from pileorder.engine import DEFAULT_SEED, ChunkWorker, Orchestrator, Progress, RetryPolicy, RunPlanner, Scanner
+from pileorder.engine import (
+    DEFAULT_SEED,
+    ChunkWorker,
+    Orchestrator,
+    Progress,
+    RetryPolicy,
+    RunPlanner,
+    Scanner,
+)
 from pileorder.engine.prompt import build_system_prompt
 from pileorder.env import load_env_file
 from pileorder.errors import ConfigChanged
@@ -20,7 +28,7 @@ from pileorder.job import JobCompiler
 from pileorder.manifest import ManifestStore
 from pileorder.models import JobSpec, Money, RunPlan, RunResult, ScanReport, Usage
 from pileorder.providers import PROVIDERS, DryRunProvider, create_provider
-from pileorder.providers.tokens import estimate_note, text_tokens
+from pileorder.providers.tokens import estimate_note, schema_tokens, text_tokens
 from pileorder.report import RENDERERS, CostEstimator, ReportBuilder
 
 # The composition root imports every registry, so all planned stubs are known (see `not-included`).
@@ -51,7 +59,9 @@ class Pipeline:
         return CostEstimator(self.spec.model.price)
 
     def scan(self) -> ScanReport:
-        return Scanner(self.adapter, self.store, link_duplicates=not self.spec.uses_path).scan(self.spec.input)
+        report = Scanner(self.adapter, self.store, link_duplicates=not self.spec.uses_path).scan(self.spec.input)
+        notes = getattr(self.adapter, "scan_notes", None)  # optional: adapters may add lines to the scan output
+        return replace(report, notes=tuple(notes())) if notes is not None else report
 
     def sample(
         self,
@@ -142,7 +152,7 @@ class Pipeline:
     def report(self, result: RunResult) -> Path:
         """Write the sample report (markdown) into the output folder. Returns its path."""
         prompt = build_system_prompt(self.spec)
-        prefix = text_tokens(prompt) + text_tokens(str(dict(self.spec.response_schema)))
+        prefix = text_tokens(prompt) + schema_tokens(self.spec.response_schema)
         data = ReportBuilder(self.spec, self.store).build(result, prefix_tokens=prefix)
         return RENDERERS.create("md").render(data, self.spec.output.dir)
 

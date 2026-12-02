@@ -18,7 +18,13 @@ combine what they show into one answer for that item."""
 
 _PATH_RULE = """\
 A unit may start with a line "Path: ..." — where its file lies in the client's folders.
-Treat it as a hint only: when the photos contradict it, trust the photos."""
+Treat it as a hint only: when {content} it, trust {trust}."""
+
+
+_PDF_RULE = """\
+A unit may be a document of several pages, or a part of a longer document (its pages are numbered as in the whole
+document). Each page starts with a line "Page N:" followed by the page's text or an image of the page.
+Read all pages of the unit together for one answer."""
 
 
 def build_system_prompt(spec: JobSpec) -> str:
@@ -27,7 +33,12 @@ def build_system_prompt(spec: JobSpec) -> str:
     if spec.input.group_by is not GroupBy.NONE:
         sections.append(_GROUP_RULE)
     if spec.input.path_hint is not PathHint.NONE:
-        sections.append(_PATH_RULE)
+        if spec.input.pdf is not None:
+            sections.append(_PATH_RULE.format(content="the document contradicts", trust="the document"))
+        else:
+            sections.append(_PATH_RULE.format(content="the photos contradict", trust="the photos"))
+    if spec.input.pdf is not None:
+        sections.append(_PDF_RULE)
     sections.append("Fields:\n" + "\n".join(_field_line(f) for f in fields))
     for f in fields:
         if f.enum is not None and not f.enum.in_schema:
