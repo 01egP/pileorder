@@ -27,6 +27,13 @@ document). Each page starts with a line "Page N:" followed by the page's text or
 Read all pages of the unit together for one answer."""
 
 
+_ROW_RULE = """\
+A unit is one spreadsheet row: lines "column: value" (empty cells are left out)."""
+
+_ROW_IMAGE_RULE = """\
+A row may be followed by an image of the item, linked from the row: use the image together with the text."""
+
+
 def build_system_prompt(spec: JobSpec) -> str:
     fields = spec.model_fields
     sections = [spec.instructions, _RULES]
@@ -39,6 +46,10 @@ def build_system_prompt(spec: JobSpec) -> str:
             sections.append(_PATH_RULE.format(content="the photos contradict", trust="the photos"))
     if spec.input.pdf is not None:
         sections.append(_PDF_RULE)
+    if spec.input.csv is not None:
+        sections.append(_ROW_RULE)
+        if spec.input.csv.image_url_column:
+            sections.append(_ROW_IMAGE_RULE)
     sections.append("Fields:\n" + "\n".join(_field_line(f) for f in fields))
     for f in fields:
         if f.enum is not None and not f.enum.in_schema:

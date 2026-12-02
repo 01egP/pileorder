@@ -25,6 +25,7 @@ from pileorder.job.schema_builder import build_response_schema
 from pileorder.models import (
     PDF_PAGES_PER_UNIT,
     BatchingSpec,
+    CsvSpec,
     EnumSpec,
     Example,
     FieldSpec,
@@ -72,6 +73,7 @@ class JobCompiler:
                 path_hint=PathHint(raw.input.path_hint),
                 path_hint_depth=raw.input.path_hint_depth,
                 pdf=_pdf(raw.input),
+                csv=_csv(raw.input),
             ),
             model=ModelSpec(
                 provider=raw.model.provider,
@@ -152,6 +154,20 @@ def _pdf(raw: RawInput) -> PdfSpec | None:
     return PdfSpec(mode=PdfMode(p.mode), min_text_chars=p.min_text_chars, max_text_chars=p.max_text_chars)
 
 
+def _csv(raw: RawInput) -> CsvSpec | None:
+    c = raw.csv
+    if raw.adapter != "csv" or c is None:
+        return None
+    return CsvSpec(
+        id_column=c.id_column,
+        text_columns=tuple(c.text_columns),
+        image_url_column=c.image_url_column,
+        delimiter=c.delimiter,
+        encoding=c.encoding,
+        max_text_chars=c.max_text_chars,
+    )
+
+
 def _chunk_size(raw: RawBatching, pdf: PdfSpec | None) -> int:
     """PDF pages sent as images: a unit may carry up to `PDF_PAGES_PER_UNIT` of them, but the manifest counts
     one file per unit, so the planner's image cap cannot see them. Fewer units per request keep a request within
@@ -194,7 +210,7 @@ def semantic_hash(raw: RawJob, fields: tuple[FieldSpec, ...]) -> str:
     """Hash of everything that changes what the model returns.
 
     Covers model, instructions, fields (with the loaded enum values, not the file path), examples,
-    grouping and path settings, PDF settings. Not covered: output, concurrency, chunking, input/state paths.
+    grouping and path settings, PDF and CSV settings. Not covered: output, concurrency, chunking, input/state paths.
     """
     material: dict[str, Any] = {
         "model": {
@@ -225,6 +241,9 @@ def semantic_hash(raw: RawJob, fields: tuple[FieldSpec, ...]) -> str:
             "max_text_chars": pdf.max_text_chars,
             "pages_per_unit": PDF_PAGES_PER_UNIT,
         }
+    if raw.input.adapter == "csv" and raw.input.csv is not None:
+        # The columns sent are in each row's content hash; what is cut and how is the job's.
+        material["input"]["csv"] = {"max_text_chars": raw.input.csv.max_text_chars}
     blob = json.dumps(material, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 

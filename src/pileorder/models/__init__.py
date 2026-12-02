@@ -12,6 +12,7 @@ from pileorder.models.chunk import (
 from pileorder.models.job import (
     PDF_PAGES_PER_UNIT,
     BatchingSpec,
+    CsvSpec,
     EnumSpec,
     Example,
     FieldSpec,
@@ -53,6 +54,7 @@ __all__ = [
     "ChunkContext",
     "ChunkOutcome",
     "ChunkRequest",
+    "CsvSpec",
     "DroppedFile",
     "EnumSpec",
     "Example",
