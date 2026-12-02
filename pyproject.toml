@@ -12,6 +12,7 @@ dependencies = [
     "typer>=0.12",
     "pillow>=10.3",
     "openai>=1.40",
+    "pypdfium2>=4.30",
 ]
 keywords = ["llm", "openai", "vision", "data-extraction", "structured-output", "batch-processing", "image-classification", "product-catalog", "etl", "cli"]
 classifiers = [

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from pileorder.adapters._files import check_file, input_files, rel_path
 from pileorder.errors import ConfigError, UnreadableInput
 from pileorder.models import (
     DroppedFile,
@@ -39,7 +40,7 @@ class ImagesAdapter:
         root = spec.path
         if not root.is_dir():
             raise ConfigError(f"input.path is not a folder: {root}")
-        files = _image_files(root, spec)
+        files = input_files(root, spec)
         if spec.group_by is GroupBy.NONE:
             for path in files:
                 yield self._single(path, root, spec)
@@ -62,8 +63,8 @@ class ImagesAdapter:
     # --- scan helpers -----------------------------------------------------------------------------------
 
     def _single(self, path: Path, root: Path, spec: InputSpec) -> ScanEntry | SkippedEntry:
-        unit_id = _rel(path, root)
-        st, reason = _check_file(path, spec)
+        unit_id = rel_path(path, root)
+        st, reason = check_file(path, spec)
         if st is None:
             return SkippedEntry(unit_id, (path,), self.kind, reason)
         return ScanEntry(unit_id, (path,), self.kind, st.st_size, st.st_mtime_ns)
@@ -74,15 +75,15 @@ class ImagesAdapter:
         members: list[Path] = []
         for path in files:
             if path.parent == root:
-                yield SkippedEntry(_rel(path, root), (path,), self.kind, "not in a subfolder (group_by: folder)")
+                yield SkippedEntry(rel_path(path, root), (path,), self.kind, "not in a subfolder (group_by: folder)")
                 continue
             if path.parent != folder:
                 if members:
-                    yield self._group(_rel(folder, root), members, spec)  # type: ignore[arg-type]
+                    yield self._group(rel_path(folder, root), members, spec)  # type: ignore[arg-type]
                 folder, members = path.parent, []
             members.append(path)
         if members:
-            yield self._group(_rel(folder, root), members, spec)  # type: ignore[arg-type]
+            yield self._group(rel_path(folder, root), members, spec)  # type: ignore[arg-type]
 
     def _by_regex(self, files: Iterator[Path], root: Path, spec: InputSpec) -> Iterator[ScanEntry | SkippedEntry]:
         """Groups can span folders, so the paths of matching files are held until the walk ends."""
@@ -92,18 +93,18 @@ class ImagesAdapter:
             m = spec.group_regex.search(path.name)
             key = m.group("key") if m else None
             if not key:
-                yield SkippedEntry(_rel(path, root), (path,), self.kind, "file name does not match group_regex")
+                yield SkippedEntry(rel_path(path, root), (path,), self.kind, "file name does not match group_regex")
                 continue
             groups.setdefault(key, []).append(path)
         for key in sorted(groups):
-            yield self._group(key, sorted(groups.pop(key), key=lambda p: _rel(p, root)), spec)
+            yield self._group(key, sorted(groups.pop(key), key=lambda p: rel_path(p, root)), spec)
 
     def _group(self, unit_id: str, paths: list[Path], spec: InputSpec) -> ScanEntry | SkippedEntry:
         kept: list[tuple[Path, os.stat_result]] = []
         dropped: list[DroppedFile] = []
         limit = spec.max_images_per_unit
         for path in paths:
-            st, reason = _check_file(path, spec)
+            st, reason = check_file(path, spec)
             if st is None:
                 dropped.append(DroppedFile(path, reason))
             elif limit is not None and len(kept) >= limit:
@@ -120,42 +121,6 @@ class ImagesAdapter:
             mtime_ns=_stamp(kept),
             dropped=tuple(dropped),
         )
-
-
-def _image_files(root: Path, spec: InputSpec) -> Iterator[Path]:
-    """Image files under `root`, a folder's own files (by name) before its subfolders (by name).
-
-    Hidden files and folders are skipped. The order is stable across runs, and every folder's files come
-    together — `group_by: folder` relies on that.
-    """
-    extensions = {f".{e}" for e in spec.extensions}
-    try:
-        entries = sorted(os.scandir(root), key=lambda e: e.name)
-    except OSError:
-        return
-    subfolders: list[Path] = []
-    for entry in entries:
-        if entry.name.startswith("."):
-            continue
-        if entry.is_dir(follow_symlinks=False):
-            subfolders.append(Path(entry.path))
-        elif entry.is_file() and Path(entry.name).suffix.lower() in extensions:
-            yield Path(entry.path)
-    for folder in subfolders:
-        yield from _image_files(folder, spec)
-
-
-def _check_file(path: Path, spec: InputSpec) -> tuple[os.stat_result, str] | tuple[None, str]:
-    """The file's stat, or None and the reason it cannot be a unit (or a member of one)."""
-    try:
-        st = path.stat()
-    except OSError as e:
-        return None, f"cannot read file: {e.strerror}"
-    if st.st_size > spec.max_file_bytes:
-        return None, f"larger than {round(spec.max_file_bytes / (1024 * 1024), 3):g} MB"
-    if st.st_size == 0:
-        return None, "empty file"
-    return st, ""
 
 
 def _stamp(members: list[tuple[Path, os.stat_result]]) -> int:
@@ -179,10 +144,6 @@ def _file_hash(path: Path, *, grouped: bool) -> str:
     except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as e:
         raise UnreadableInput(f"{where}not a readable image") from e
     return hashlib.sha256(data).hexdigest()
-
-
-def _rel(path: Path, root: Path) -> str:
-    return path.relative_to(root).as_posix()
 
 
 def _encode(path: Path, max_side: int) -> ImagePart:
