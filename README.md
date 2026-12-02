@@ -19,8 +19,8 @@ the image can show anything — the config, not the code, decides which fields c
 - screenshot → the values shown on it.
 
 The demo below is the one measured on real data; the other lines show what a config can ask for, not tested
-results. PDF documents, spreadsheet rows and several photos per unit are planned as new kinds of units: the
-engine works with units, not images, and each kind plugs in as an input adapter. `pileorder not-included` lists
+results. Spreadsheet rows are planned as a new kind of unit: the engine works with units, not images, and each
+kind plugs in as an input adapter (images and PDF documents are there now). `pileorder not-included` lists
 what is not there yet.
 
 ## Demo: 50 clothing photos → catalog rows
@@ -70,6 +70,11 @@ The dry-run estimate for this job was 23,429 input tokens before any call; the r
   a key such as `SKU-123_1.jpg`, `SKU-123_2.jpg`). The model gets all photos of a product in one item and is
   told they show one thing; `max_images_per_unit` caps the photos sent, and `scan` lists the ones left out.
   Adding or removing a photo sends that product back to the queue.
+- **PDF documents** — `input.adapter: pdf`: one document = one unit. Page by page, a page with a text layer
+  goes to the model as text and a scanned page as an image (`pdf.mode: auto`); `text` or `image` force one way
+  (`image` keeps the layout of tables and forms). A document over 10 pages is split into 10-page units
+  (`report.pdf#p11-20`), and `scan` says which documents were split. Password-protected or broken files are
+  skipped with a reason. A synthetic invoice set to try it on is in `examples/invoices/`.
 - **Folder names as knowledge** — `input.path_hint: parents` adds a line like `Path: Shoes/Running` to each unit
   (a hint: the photo wins when they disagree); `input.path_fields` fills a field straight from the path with a
   regex, without the model and without tokens, and checks it like any other field. Both are off by default:
@@ -150,7 +155,7 @@ fields:
 
 ## Not included yet
 
-Run `pileorder not-included` for the current list (PDFs, spreadsheet rows, a review sheet, a database writer,
+Run `pileorder not-included` for the current list (spreadsheet rows, a review sheet, a database writer,
 an HTML report, Batch API mode).
 
 ## Development
