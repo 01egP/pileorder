@@ -5,7 +5,16 @@ submit / collect.
 """
 
 from pileorder.engine.actions.call import CallModel
-from pileorder.engine.actions.ingest import MatchItems, RunChecks, SplitUsage, ValidateSchema
+from pileorder.engine.actions.ingest import FillPathFields, MatchItems, RunChecks, SplitUsage, ValidateSchema
 from pileorder.engine.actions.prepare import BuildRequest, LoadPayloads
 
-__all__ = ["BuildRequest", "CallModel", "LoadPayloads", "MatchItems", "RunChecks", "SplitUsage", "ValidateSchema"]
+__all__ = [
+    "BuildRequest",
+    "CallModel",
+    "FillPathFields",
+    "LoadPayloads",
+    "MatchItems",
+    "RunChecks",
+    "SplitUsage",
+    "ValidateSchema",
+]

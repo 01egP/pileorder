@@ -1,4 +1,4 @@
-"""Validate one returned item against the job's fields — the same rules as the strict response schema.
+"""Validate one returned item against the fields the model fills — the same rules as the strict response schema.
 
 Providers with strict structured output almost never break these; the check is here for providers and
 responses that do (and for the fake provider's junk). Content rules (enum lists checked locally, word limits,
@@ -15,11 +15,11 @@ from pileorder.models import FieldSpec, FieldType, JobSpec
 
 def validate_item(item: Mapping[str, Any], spec: JobSpec) -> str | None:
     """Reason the item does not match the schema, or None."""
-    expected = {"id", *(f.name for f in spec.fields)}
+    expected = {"id", *(f.name for f in spec.model_fields)}
     extra = sorted(set(item) - expected)
     if extra:
         return f"schema: unexpected field(s) {', '.join(extra)}"
-    for f in spec.fields:
+    for f in spec.model_fields:
         if f.name not in item:
             return f"schema: field '{f.name}' is missing"
         reason = _value_problem(f, item[f.name])

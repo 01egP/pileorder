@@ -51,7 +51,7 @@ class Pipeline:
         return CostEstimator(self.spec.model.price)
 
     def scan(self) -> ScanReport:
-        return Scanner(self.adapter, self.store).scan(self.spec.input)
+        return Scanner(self.adapter, self.store, link_duplicates=not self.spec.uses_path).scan(self.spec.input)
 
     def sample(
         self,
@@ -63,6 +63,7 @@ class Pipeline:
         on_progress: Callable[[Progress], None] | None = None,
     ) -> RunResult:
         """Run a seeded random subset. Each sample replaces the previous one; config edits need no `--force`."""
+        self._unlink_if_path_matters()
         if not dry_run:
             self.store.reset_sample()
         plan = self.planner().sample(n, seed)
@@ -83,11 +84,17 @@ class Pipeline:
         stale = self.store.stale_full_count(config_hash)
         if stale and not force:
             raise ConfigChanged(stale)
+        self._unlink_if_path_matters()
         if not dry_run:
             self.store.adopt_sample(config_hash)
             self.store.sync_duplicates()
         plan = self.planner().full(config_hash, retry_failed=retry_failed, force=force, limit=limit)
         return self._execute(plan, dry_run=dry_run, provider=provider, on_progress=on_progress)
+
+    def _unlink_if_path_matters(self) -> None:
+        """Links from a scan made before `path_hint` / `path_fields` were set would share one answer."""
+        if self.spec.uses_path:
+            self.store.unlink_duplicates()
 
     def planner(self) -> RunPlanner:
         return RunPlanner(self.store, self.spec.batching)
@@ -101,7 +108,7 @@ class Pipeline:
         on_progress: Callable[[Progress], None] | None,
     ) -> RunResult:
         if dry_run:
-            provider = DryRunProvider(self.spec.model.name, self.spec.fields)
+            provider = DryRunProvider(self.spec.model.name, self.spec.model_fields)
         elif provider is None:
             provider = create_provider(self.spec.model)
         concurrency = self.spec.batching.concurrency

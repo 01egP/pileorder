@@ -4,7 +4,7 @@ import pytest
 
 from pileorder.errors import ConfigError, NotYetAvailable
 from pileorder.job import JobCompiler
-from pileorder.models import FieldType
+from pileorder.models import FieldType, GroupBy, PathHint
 
 from .conftest import BASE_CONFIG
 
@@ -85,17 +85,73 @@ def test_example_with_unknown_field_is_rejected(write_config):
         compile_text(write_config, text)
 
 
+def with_input(snippet: str) -> str:
+    return BASE_CONFIG.replace("  path: ./data", "  path: ./data\n" + snippet)
+
+
+def test_grouping_and_path_options_compile(write_config):
+    text = with_input(
+        "  group_by: regex\n"
+        "  group_regex: '^(?P<key>[A-Z]+)_\\d+'\n"
+        "  max_images_per_unit: 3\n"
+        "  path_hint: parents\n"
+        "  path_hint_depth: 2\n"
+        "  path_fields:\n"
+        "    - {field: color, regex: '^(?P<value>[^/]+)/'}\n"
+    )
+    spec = compile_text(write_config, text)
+    assert spec.input.group_by is GroupBy.REGEX and spec.input.group_regex.pattern.startswith("^(?P<key>")
+    assert spec.input.max_images_per_unit == 3
+    assert (spec.input.path_hint, spec.input.path_hint_depth) == (PathHint.PARENTS, 2)
+    assert [f.name for f in spec.path_fields] == ["color"]
+    assert "color" not in [f.name for f in spec.model_fields]
+    item = spec.response_schema["properties"]["items"]["items"]
+    assert "color" not in item["properties"] and "color" not in item["required"]
+    assert spec.uses_path
+
+
+def test_defaults_keep_one_file_per_unit(write_config):
+    spec = compile_text(write_config)
+    assert spec.input.group_by is GroupBy.NONE and spec.input.path_hint is PathHint.NONE
+    assert spec.model_fields == spec.fields and not spec.uses_path
+
+
 @pytest.mark.parametrize(
-    ("snippet", "milestone"),
+    ("snippet", "message"),
     [
-        ("  group_by: folder", "M2"),
-        ("  path_hint: parents", "M2"),
-        ("  path_fields:\n    - {field: color, regex: '(?P<value>x)'}", "M2"),
+        ("  group_by: regex", "needs `group_regex`"),
+        ("  group_by: regex\n  group_regex: '^(\\w+)_'", "named group `key`"),
+        ("  group_by: regex\n  group_regex: '(['", "invalid regex"),
+        ("  group_regex: '(?P<key>x)'", "only for group_by: regex"),
+        ("  max_images_per_unit: 2", "needs group_by"),
+        ("  path_hint_depth: 2", "only for path_hint: parents"),
+        ("  path_fields:\n    - {field: color, regex: '(x)'}", "named group `value`"),
+        ("  path_fields:\n    - {field: size, regex: '(?P<value>x)'}", "'size' is not one of the fields"),
+        ("  path_fields:\n    - {field: tags, regex: '(?P<value>x)'}", "can fill only"),
+        (
+            "  path_fields:\n    - {field: color, regex: '(?P<value>x)'}\n    - {field: color, regex: '(?P<value>y)'}",
+            "listed twice",
+        ),
     ],
 )
-def test_planned_input_options_name_their_milestone(write_config, snippet, milestone):
-    text = BASE_CONFIG.replace("  path: ./data", "  path: ./data\n" + snippet)
-    with pytest.raises(NotYetAvailable, match=milestone):
+def test_bad_grouping_and_path_options(write_config, snippet, message):
+    with pytest.raises(ConfigError, match=message):
+        compile_text(write_config, with_input(snippet))
+
+
+def test_every_field_from_the_path_is_rejected(write_config):
+    text = """
+job: t
+input:
+  path: ./data
+  path_fields:
+    - {field: brand, regex: '(?P<value>[^/]+)/'}
+model: {name: test-model}
+instructions: x
+fields:
+  - {name: brand, type: string}
+"""
+    with pytest.raises(ConfigError, match="at least one field must be left to the model"):
         compile_text(write_config, text)
 
 

@@ -21,10 +21,12 @@ from pileorder.models import (
     Example,
     FieldSpec,
     FieldType,
+    GroupBy,
     InputSpec,
     JobSpec,
     ModelSpec,
     OutputSpec,
+    PathHint,
     Price,
 )
 from pileorder.plugins import FEATURES
@@ -41,7 +43,10 @@ class JobCompiler:
         base = config_path.parent
         self._reject_planned(raw)
 
-        fields = tuple(self._field(f, raw.model.enum_in_schema_max, base) for f in raw.fields)
+        from_path = {pf.field: re.compile(pf.regex) for pf in raw.input.path_fields}
+        fields = tuple(
+            self._field(f, raw.model.enum_in_schema_max, base, from_path.get(f.name)) for f in raw.fields
+        )
         spec = JobSpec(
             job=raw.job,
             config_path=config_path,
@@ -51,6 +56,11 @@ class JobCompiler:
                 path=_resolve(base, raw.input.path),
                 extensions=tuple(raw.input.extensions),
                 max_file_bytes=int(raw.input.max_file_mb * _MB),
+                group_by=GroupBy(raw.input.group_by),
+                group_regex=re.compile(raw.input.group_regex) if raw.input.group_regex else None,
+                max_images_per_unit=raw.input.max_images_per_unit,
+                path_hint=PathHint(raw.input.path_hint),
+                path_hint_depth=raw.input.path_hint_depth,
             ),
             model=ModelSpec(
                 provider=raw.model.provider,
@@ -70,24 +80,20 @@ class JobCompiler:
             instructions=raw.instructions.strip(),
             fields=fields,
             examples=tuple(Example(e.input_hint, MappingProxyType(dict(e.output))) for e in raw.examples),
-            response_schema=MappingProxyType(build_response_schema(fields)),
+            response_schema=MappingProxyType(build_response_schema(f for f in fields if f.from_path is None)),
             semantic_hash=semantic_hash(raw, fields),
         )
         return spec
 
     @staticmethod
     def _reject_planned(raw: RawJob) -> None:
-        if raw.input.group_by != "none":
-            FEATURES.reject_planned("group_by")
-        if raw.input.path_hint != "none":
-            FEATURES.reject_planned("path_hint")
-        if raw.input.path_fields:
-            FEATURES.reject_planned("path_fields")
         if raw.batching.mode == "batch":
             FEATURES.reject_planned("batch_mode")
 
     @staticmethod
-    def _field(raw: RawField, enum_in_schema_max: int, base: Path) -> FieldSpec:
+    def _field(
+        raw: RawField, enum_in_schema_max: int, base: Path, from_path: re.Pattern[str] | None = None
+    ) -> FieldSpec:
         enum = None
         if raw.type == "enum":
             values = _load_enum_values(raw, base)
@@ -116,6 +122,7 @@ class JobCompiler:
             max_length=raw.max_length,
             pattern=re.compile(raw.regex) if raw.regex else None,
             enum=enum,
+            from_path=from_path,
         )
 
 
