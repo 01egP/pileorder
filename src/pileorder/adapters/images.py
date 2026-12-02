@@ -57,7 +57,7 @@ class ImagesAdapter:
         return hashlib.sha256("\n".join(sorted(hashes)).encode("ascii")).hexdigest()
 
     def load(self, unit: Unit, spec: JobSpec) -> UnitPayload:
-        parts = tuple(_encode(src, spec.model.image_max_side) for src in unit.sources)
+        parts = tuple(encode_image(src, spec.model.image_max_side) for src in unit.sources)
         return UnitPayload(unit.id, parts)
 
     # --- scan helpers -----------------------------------------------------------------------------------
@@ -146,7 +146,7 @@ def _file_hash(path: Path, *, grouped: bool) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _encode(path: Path, max_side: int) -> ImagePart:
+def encode_image(path: Path, max_side: int) -> ImagePart:
     """Resize to fit `max_side`, flatten transparency on white, re-encode as JPEG."""
     try:
         with Image.open(path) as img:

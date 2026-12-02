@@ -65,6 +65,17 @@ class ItemRow:
 
 
 @dataclass(frozen=True)
+class ReviewItem:
+    """A unit for the review sheet: flagged by a check, or failed."""
+
+    id: str
+    status: str
+    sources: tuple[Path, ...]
+    error: str | None
+    check_failures: list
+
+
+@dataclass(frozen=True)
 class ScanRow:
     id: str
     sources: tuple[Path, ...]
@@ -365,6 +376,20 @@ class ManifestStore:
         try:
             while rows := cursor.fetchmany(_SQL_BATCH):
                 yield from (_item_row(r) for r in rows)
+        finally:
+            cursor.close()
+
+    def iter_review(self) -> Iterator[ReviewItem]:
+        """Units a person should look at — flagged by checks (`needs_review`) or failed — by id, streamed."""
+        cursor = self._conn.execute(
+            "SELECT id, status, source, error, check_failures_json FROM items "
+            "WHERE needs_review = 1 OR status = 'failed' ORDER BY id"
+        )
+        try:
+            while rows := cursor.fetchmany(_SQL_BATCH):
+                for r in rows:
+                    sources = tuple(Path(x) for x in json.loads(r[2]))
+                    yield ReviewItem(r[0], r[1], sources, r[3], json.loads(r[4]) if r[4] else [])
         finally:
             cursor.close()
 

@@ -1,0 +1,28 @@
+sku,category,for_kids,condition
+SKU-1001,T-Shirt,false,
+SKU-1002,Longsleeve,false,like new
+SKU-1003,Shirt,true,
+SKU-1004,Pants,true,
+SKU-1005,Shorts,true,
+SKU-1006,Dress,false,fair
+SKU-1007,Skirt,true,good
+SKU-1008,Outerwear,true,
+SKU-1009,Shoes,false,new
+SKU-1010,Hat,false,
+SKU-1011,T-Shirt,false,
+SKU-1012,Longsleeve,false,
+SKU-1013,Shirt,false,like new
+SKU-1014,Pants,false,fair
+SKU-1015,Shorts,false,new
+SKU-1016,Dress,true,
+SKU-1017,Pants,false,like new
+SKU-1018,Dress,true,fair
+SKU-1019,Hat,false,new
+SKU-1020,Shoes,false,good
+SKU-1021,Outerwear,false,
+SKU-1022,Shorts,false,good
+SKU-1023,Shirt,false,like new
+SKU-1024,Longsleeve,true,
+SKU-1025,Skirt,false,like new
+SKU-1026,T-Shirt,false,fair
+SKU-1027,Other,false,

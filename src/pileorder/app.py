@@ -20,7 +20,7 @@ from pileorder.engine import (
     Scanner,
 )
 from pileorder.engine.prompt import build_system_prompt
-from pileorder.env import load_env_file
+from pileorder.env import env_files, load_env_file
 from pileorder.errors import ConfigChanged
 from pileorder.export import EXPORTERS
 from pileorder.interfaces import InputAdapter, ModelProvider
@@ -45,8 +45,8 @@ class Pipeline:
     def from_config(cls, config_path: Path) -> Pipeline:
         """Compile the config and pick plugs. Fails fast on config errors, before any work or API call."""
         spec = JobCompiler().compile_file(config_path)
-        load_env_file(spec.config_path.parent / ".env")
-        load_env_file(Path.cwd() / ".env")
+        for env in env_files(spec.config_path.parent, Path.cwd()):
+            load_env_file(env)
         adapter = ADAPTERS.create(spec.input.adapter)
         PROVIDERS.reject_planned(spec.model.provider)
         for fmt in spec.output.formats:
