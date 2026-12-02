@@ -293,6 +293,11 @@ class ManifestStore:
             )
             self._copy_to_duplicates([*done_ids, *give_up])
 
+    def unlink_duplicates(self) -> int:
+        """Drop every duplicate link (config now depends on the path); pending copies are processed themselves."""
+        with self._conn:
+            return self._conn.execute("UPDATE items SET duplicate_of = NULL WHERE duplicate_of IS NOT NULL").rowcount
+
     def sync_duplicates(self) -> int:
         """Give pending duplicates the final result of their canonical unit (e.g. found by a later scan)."""
         with self._conn:
@@ -363,6 +368,17 @@ class ManifestStore:
         finally:
             cursor.close()
 
+    def files_per_unit(self, *, run_mode: str) -> tuple[float, int] | None:
+        """Average and largest number of files per processed unit of one kind of run, or None if there is none."""
+        row = self._conn.execute(
+            """
+            SELECT AVG(json_array_length(source)), MAX(json_array_length(source)) FROM items
+            WHERE status IN ('done', 'failed') AND run_mode = ?
+            """,
+            (run_mode,),
+        ).fetchone()
+        return None if row[0] is None else (float(row[0]), int(row[1]))
+
     def spent_tokens(self) -> tuple[int, int]:
         """Input / output tokens of every run so far, retries and replaced samples included."""
         row = self._conn.execute("SELECT COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0) FROM runs")
@@ -415,10 +431,15 @@ class ScanWriter:
             ((MISSING_REASON, self._now, i) for i in ids),
         )
 
-    def link_duplicates(self) -> int:
-        """Link units with equal content to one canonical unit (smallest id). Returns how many are linked."""
+    def link_duplicates(self, *, enabled: bool = True) -> int:
+        """Link units with equal content to one canonical unit (smallest id). Returns how many are linked.
+
+        `enabled=False` only clears old links: every unit is processed on its own.
+        """
         self.flush()
         self._conn.execute("UPDATE items SET duplicate_of = NULL WHERE duplicate_of IS NOT NULL")
+        if not enabled:
+            return 0
         cur = self._conn.execute(
             """
             UPDATE items SET duplicate_of = c.canon

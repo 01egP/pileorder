@@ -4,7 +4,8 @@ How the tool is shaped: layers, sockets, stages and where planned features plug 
 first public version (images → CSV / JSON); later milestones add PDFs, spreadsheet rows, a review sheet,
 a database writer and a Batch API mode.
 
-> **Status (M1 built).** This document describes the whole design; later milestones are not built yet.
+> **Status (M1 built, M2 in progress).** This document describes the whole design; later milestones are not
+> built yet.
 >
 > - **Built (M1):** core types (`models/`, `interfaces.py`, `errors.py`), plug registries with planned stubs
 >   (`plugins.py`), config compiler, response schema and price resolution (`job/`), SQLite manifest
@@ -14,6 +15,8 @@ a database writer and a Batch API mode.
 >   projection (`report/`); `Pipeline` facade; CLI `scan`, `sample`, `run`, `status`, `export`, `not-included`;
 >   the demo on a public dataset (`examples/clothing/`) and the 10⁵-unit scale test (`tests/test_scale.py`,
 >   `pytest -m slow`).
+> - **Built (M2 so far):** grouped units (`group_by: folder / regex`, `max_images_per_unit`), the path as a hint
+>   (`path_hint`) and fields taken from the path (`path_fields`).
 > - **Planned for later milestones:** run `pileorder not-included`.
 
 ## 0. Idea: frame first, clay second, face last
@@ -149,12 +152,20 @@ ChunkAction       name: str
   `scan()` yields `size` and `mtime_ns` with each entry; the Scanner rehashes only entries whose
   `(size, mtime_ns)` differ from the manifest. `load()` is CPU-bound and is called via `asyncio.to_thread`.
 - `pdf.py` (stub → M2), `csv_rows.py` (stub → M2).
-- `grouping.py` (stub → M2) — `UnitGrouper` socket between `scan()` entries and `Unit`s: `none` (M1, one file =
-  one unit), `folder`, `regex` (key group). Combined `content_hash` = hash of sorted member hashes; members in
-  stable name order; `max_images_per_unit` cap. Grouping lives **outside** the adapters, so PDF pages or CSV
-  image URLs can reuse it later.
-- `path_info.py` (stub → M2) — `PathHint` (adds `TextPart("Path: …")` in `load()`) and `PathFieldExtractor`
-  (regex → field value, filled locally; the compiler drops such fields from the model schema).
+- Grouping (M2) is built **inside** `images.py`: `scan()` yields one `ScanEntry` per unit with several
+  `sources` — `none` (one file = one unit), `folder` (a folder's own files; files at the root are skipped),
+  `regex` (named group `key` on the file name, across folders; names that don't match are skipped; holds the
+  matching paths until the walk ends — the one scan mode whose memory grows with the pile). Members in
+  stable path order, `max_images_per_unit` keeps the first N; oversized / empty / over-the-cap members are
+  `dropped` and listed by `scan`. A group's scan-cache key is the total size plus a stamp of every member's
+  name, size and mtime; `content_hash` = hash of the sorted member hashes (a one-photo group = that photo).
+  The planned separate `UnitGrouper` socket was not needed yet: PDF pages are split, not grouped, and CSV rows
+  carry their own id — extract it if a second adapter ever groups files.
+- Path settings (M2) live in the engine, not in an adapter (`engine/paths.py`), so every adapter gets them:
+  a unit's path is its first file relative to `input.path`. `LoadPayloads` adds `TextPart("Path: …")` before
+  the unit's content; the `FillPathFields` action fills `path_fields` after validation, before checks; the
+  compiler leaves such fields out of the response schema and the prompt (`JobSpec.model_fields`). When either
+  is on, results depend on the path, so the Scanner does not link duplicates (`JobSpec.uses_path`).
 - `registry.py` — `ADAPTERS.register("images", ImagesAdapter)`; `pdf` / `csv` registered as planned.
 
 ### `manifest/`
@@ -175,8 +186,8 @@ ChunkAction       name: str
 - `Scanner` — adapter.scan → manifest upsert; reports new / unchanged / skipped / duplicates / split docs.
 - `RunPlanner` — picks units by mode (`sample` seeded random N, `full` pending [+ failed]), excludes
   duplicates, applies `--limit`, cuts into chunks of `chunk_size` → `RunPlan`. A chunk also respects
-  `max_images_per_request` (M1: always ≤ `chunk_size` since one file = one image; matters once grouped units
-  arrive in M2) — the cut is a single greedy O(N) pass.
+  `max_images_per_request` (a grouped unit counts its photos; one bigger than the cap goes alone) — the cut is
+  a single greedy O(N) pass.
 - `Orchestrator` (asyncio) — one `Semaphore(concurrency)` for the whole run; a **bounded** `asyncio.Queue`
   of chunks consumed by a fixed set of `concurrency` consumer tasks (never one task per chunk created up
   front); each consumer runs a `ChunkWorker` for the chunk it took, so at most `concurrency` chunks have
@@ -283,8 +294,8 @@ not `output`, `concurrency`, input paths.
 |---|---|---|
 | PDF documents, 10-page split | `adapters/pdf.py` | M2 |
 | Spreadsheet rows | `adapters/csv_rows.py` | M2 |
-| Several photos per unit (group by folder / regex) | `adapters/grouping.py` + planner image cap per request | M2 |
-| Path as a hint; fields taken from the path | `adapters/path_info.py` + compiler (schema without path fields) | M2 |
+| Several photos per unit (group by folder / regex) | `adapters/images.py` + planner image cap per request | M2 ✓ |
+| Path as a hint; fields taken from the path | `engine/paths.py` + compiler (schema without path fields) | M2 ✓ |
 | Review sheet | `export/review_csv.py` (data already in manifest since M1) | M2 |
 | Database writer | `export/db.py` | M2 |
 | HTML report with thumbnails | `report/renderers/html.py` | M1.5 |
