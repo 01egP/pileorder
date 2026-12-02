@@ -63,6 +63,22 @@ class PathHint(str, Enum):
     RELATIVE_PATH = "relative_path"  # the first file's path relative to `input.path`
 
 
+class PdfMode(str, Enum):
+    AUTO = "auto"  # per page: text when the page has a text layer, else the page as an image
+    TEXT = "text"  # text only, never images (cheapest; layout is lost)
+    IMAGE = "image"  # every page as an image, even with a text layer (layout matters: tables, forms)
+
+
+PDF_PAGES_PER_UNIT = 10  # longer documents are split into units of this many pages: `doc.pdf#p11-20`
+
+
+@dataclass(frozen=True)
+class PdfSpec:
+    mode: PdfMode = PdfMode.AUTO
+    min_text_chars: int = 20  # auto: a page with fewer non-space characters of text is sent as an image
+    max_text_chars: int = 40_000  # text per unit; the rest is cut, with a note to the model
+
+
 @dataclass(frozen=True)
 class InputSpec:
     adapter: str
@@ -74,6 +90,7 @@ class InputSpec:
     max_images_per_unit: int | None = None  # None: no limit per unit (requests are still capped)
     path_hint: PathHint = PathHint.NONE
     path_hint_depth: int | None = None  # None: every parent folder
+    pdf: PdfSpec | None = None  # set for the pdf adapter only
 
 
 @dataclass(frozen=True)

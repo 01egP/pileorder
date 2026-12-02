@@ -39,6 +39,7 @@ class ScanReport:
     files: int = 0  # files inside the units found (more than `total` when photos are grouped)
     dropped_files: Mapping[str, int] = field(default_factory=dict)  # reason -> files left out of their unit
     dropped_examples: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # reason -> a few "unit: file"
+    notes: tuple[str, ...] = ()  # adapter-specific lines (e.g. PDF documents split into several units)
 
     def summary(self) -> str:
         found = f"Found {self.total} units"
@@ -55,6 +56,7 @@ class ScanReport:
             examples = ", ".join(self.dropped_examples.get(reason, ()))
             more = ", …" if count > len(self.dropped_examples.get(reason, ())) else ""
             lines.append(f"  files left out of their unit — {reason}: {count} (e.g. {examples}{more})")
+        lines.extend(self.notes)
         return "\n".join(lines)
 
 

@@ -13,9 +13,17 @@ from typing import Any
 from pileorder.errors import ConfigError
 from pileorder.job.loader import load_raw
 from pileorder.job.prices import packaged_price
-from pileorder.job.raw_models import RawField, RawJob, RawModel
+from pileorder.job.raw_models import (
+    DEFAULT_EXTENSIONS,
+    RawBatching,
+    RawField,
+    RawInput,
+    RawJob,
+    RawModel,
+)
 from pileorder.job.schema_builder import build_response_schema
 from pileorder.models import (
+    PDF_PAGES_PER_UNIT,
     BatchingSpec,
     EnumSpec,
     Example,
@@ -27,6 +35,8 @@ from pileorder.models import (
     ModelSpec,
     OutputSpec,
     PathHint,
+    PdfMode,
+    PdfSpec,
     Price,
 )
 from pileorder.plugins import FEATURES
@@ -54,13 +64,14 @@ class JobCompiler:
             input=InputSpec(
                 adapter=raw.input.adapter,
                 path=_resolve(base, raw.input.path),
-                extensions=tuple(raw.input.extensions),
+                extensions=tuple(_extensions(raw.input)),
                 max_file_bytes=int(raw.input.max_file_mb * _MB),
                 group_by=GroupBy(raw.input.group_by),
                 group_regex=re.compile(raw.input.group_regex) if raw.input.group_regex else None,
                 max_images_per_unit=raw.input.max_images_per_unit,
                 path_hint=PathHint(raw.input.path_hint),
                 path_hint_depth=raw.input.path_hint_depth,
+                pdf=_pdf(raw.input),
             ),
             model=ModelSpec(
                 provider=raw.model.provider,
@@ -71,7 +82,7 @@ class JobCompiler:
                 price=_price(raw.model),
             ),
             batching=BatchingSpec(
-                chunk_size=raw.batching.chunk_size,
+                chunk_size=_chunk_size(raw.batching, _pdf(raw.input)),
                 concurrency=raw.batching.concurrency,
                 max_attempts=raw.batching.max_attempts,
                 max_images_per_request=raw.batching.max_images_per_request,
@@ -126,6 +137,30 @@ class JobCompiler:
         )
 
 
+def _extensions(raw: RawInput) -> list[str]:
+    if raw.extensions is not None:
+        return raw.extensions
+    return DEFAULT_EXTENSIONS.get(raw.adapter, DEFAULT_EXTENSIONS["images"])
+
+
+def _pdf(raw: RawInput) -> PdfSpec | None:
+    if raw.adapter != "pdf":
+        return None
+    p = raw.pdf
+    if p is None:
+        return PdfSpec()
+    return PdfSpec(mode=PdfMode(p.mode), min_text_chars=p.min_text_chars, max_text_chars=p.max_text_chars)
+
+
+def _chunk_size(raw: RawBatching, pdf: PdfSpec | None) -> int:
+    """PDF pages sent as images: a unit may carry up to `PDF_PAGES_PER_UNIT` of them, but the manifest counts
+    one file per unit, so the planner's image cap cannot see them. Fewer units per request keep a request within
+    `max_images_per_request` (a 10-page scan goes alone with the default cap of 12)."""
+    if pdf is None or pdf.mode is PdfMode.TEXT:
+        return raw.chunk_size
+    return max(1, min(raw.chunk_size, raw.max_images_per_request // PDF_PAGES_PER_UNIT))
+
+
 def _price(raw: RawModel) -> Price | None:
     if raw.price is not None:
         return Price(Decimal(str(raw.price.input_per_1m)), Decimal(str(raw.price.output_per_1m)), source="config")
@@ -159,7 +194,7 @@ def semantic_hash(raw: RawJob, fields: tuple[FieldSpec, ...]) -> str:
     """Hash of everything that changes what the model returns.
 
     Covers model, instructions, fields (with the loaded enum values, not the file path), examples,
-    grouping and path settings. Not covered: output, concurrency, chunking, input/state paths.
+    grouping and path settings, PDF settings. Not covered: output, concurrency, chunking, input/state paths.
     """
     material: dict[str, Any] = {
         "model": {
@@ -181,6 +216,15 @@ def semantic_hash(raw: RawJob, fields: tuple[FieldSpec, ...]) -> str:
             "path_fields": [pf.model_dump() for pf in raw.input.path_fields],
         },
     }
+    if raw.input.adapter == "pdf":  # only for PDF jobs: the hash of image jobs stays as it was
+        pdf = _pdf(raw.input)
+        assert pdf is not None
+        material["input"]["pdf"] = {
+            "mode": pdf.mode.value,
+            "min_text_chars": pdf.min_text_chars,
+            "max_text_chars": pdf.max_text_chars,
+            "pages_per_unit": PDF_PAGES_PER_UNIT,
+        }
     blob = json.dumps(material, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
