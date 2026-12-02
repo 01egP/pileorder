@@ -8,6 +8,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 FIELD_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+DEFAULT_EXTENSIONS = {"images": ["gif", "jpeg", "jpg", "png", "webp"], "pdf": ["pdf"]}
 RESERVED_FIELD_NAMES = {"id", "source", "needs_review", "status"}
 PATH_FIELD_TYPES = {"string", "enum", "date"}  # a path holds text; numbers and booleans would need parsing rules
 
@@ -20,6 +21,12 @@ class RawCsvInput(_Strict):
     id_column: str
     text_columns: list[str] = []
     image_url_column: str | None = None
+
+
+class RawPdfInput(_Strict):
+    mode: Literal["auto", "text", "image"] = "auto"
+    min_text_chars: int = Field(20, ge=1, description="auto: pages with less text are sent as images")
+    max_text_chars: int = Field(40_000, ge=1_000, description="text per unit; the rest is cut")
 
 
 class RawPathField(_Strict):
@@ -41,7 +48,7 @@ class RawPathField(_Strict):
 class RawInput(_Strict):
     adapter: str = "images"
     path: str
-    extensions: list[str] = ["jpg", "jpeg", "png", "webp", "gif"]
+    extensions: list[str] | None = None  # None: the adapter's default (DEFAULT_EXTENSIONS)
     max_file_mb: float = Field(20, gt=0)
     group_by: Literal["none", "folder", "regex"] = "none"
     group_regex: str | None = None
@@ -50,9 +57,14 @@ class RawInput(_Strict):
     path_hint_depth: int | None = Field(None, ge=1)
     path_fields: list[RawPathField] = []
     csv: RawCsvInput | None = None
+    pdf: RawPdfInput | None = None
 
     @model_validator(mode="after")
     def _grouping(self) -> RawInput:
+        if self.pdf is not None and self.adapter != "pdf":
+            raise ValueError("`pdf` settings are only for adapter: pdf")
+        if self.adapter == "pdf" and self.group_by != "none":
+            raise ValueError("group_by is for photos; a PDF document is already one unit (adapter: pdf)")
         if self.group_by == "regex":
             if not self.group_regex:
                 raise ValueError("group_by: regex needs `group_regex` with a named group `key`")
@@ -76,7 +88,9 @@ class RawInput(_Strict):
 
     @field_validator("extensions")
     @classmethod
-    def _normalise_extensions(cls, v: list[str]) -> list[str]:
+    def _normalise_extensions(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return None
         out = sorted({e.lower().lstrip(".") for e in v if e.strip()})
         if not out:
             raise ValueError("at least one extension is required")

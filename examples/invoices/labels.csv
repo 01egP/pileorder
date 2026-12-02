@@ -1,0 +1,11 @@
+file,document_type,vendor,invoice_number,invoice_date,currency,total,line_count,pages,scanned
+invoice-kestrel-0417.pdf,invoice,Kestrel Paper Co.,INV-2026-1191,2026-03-31,GBP,1195.20,4,1,no
+invoice-bluefen-2291.pdf,invoice,Bluefen Electrical Ltd,INV-2026-6460,2026-09-04,EUR,7834.14,6,1,no
+invoice-ostro-0098.pdf,invoice,Ostro Software OU,INV-2026-4677,2026-09-17,EUR,2297.79,2,1,no
+invoice-cedar-55102.pdf,invoice,Cedar Ridge Supply Inc.,INV-2026-7283,2026-08-11,USD,6952.25,9,1,no
+scans/halden-freight-7731.pdf,invoice,Halden Freight GmbH,INV-2026-5398,2026-02-24,EUR,1516.13,3,1,yes
+scans/marlow-pike-1205.pdf,invoice,Marlow & Pike Printing,INV-2026-3484,2026-05-19,GBP,6291.96,5,1,yes
+scans/bluefen-2304.pdf,invoice,Bluefen Electrical Ltd,INV-2026-2812,2026-10-06,EUR,833.08,2,1,yes
+scans/receipt-orchard-lane.pdf,receipt,Orchard Lane Catering,R-2026-8375,2026-10-07,GBP,168.84,3,1,yes
+mixed/kestrel-0422-with-delivery-note.pdf,invoice,Kestrel Paper Co.,INV-2026-3925,2026-08-10,GBP,3468.60,5,2,no
+long/halden-freight-annual-statement.pdf,invoice,Halden Freight GmbH,INV-2026-2908,2026-09-22,EUR,227322.88,372,14,no
