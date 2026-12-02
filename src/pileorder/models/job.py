@@ -47,6 +47,20 @@ class FieldSpec:
     max_length: int | None = None
     pattern: re.Pattern[str] | None = None
     enum: EnumSpec | None = None
+    # Filled locally from the unit's path (named group `value`), not by the model: left out of its schema.
+    from_path: re.Pattern[str] | None = None
+
+
+class GroupBy(str, Enum):
+    NONE = "none"  # one file = one unit
+    FOLDER = "folder"  # every folder with files = one unit
+    REGEX = "regex"  # files whose names share the regex group `key` = one unit
+
+
+class PathHint(str, Enum):
+    NONE = "none"
+    PARENTS = "parents"  # the parent folders of the unit's first file (the last `path_hint_depth` of them)
+    RELATIVE_PATH = "relative_path"  # the first file's path relative to `input.path`
 
 
 @dataclass(frozen=True)
@@ -55,6 +69,11 @@ class InputSpec:
     path: Path
     extensions: tuple[str, ...]
     max_file_bytes: int
+    group_by: GroupBy = GroupBy.NONE
+    group_regex: re.Pattern[str] | None = None
+    max_images_per_unit: int | None = None  # None: no limit per unit (requests are still capped)
+    path_hint: PathHint = PathHint.NONE
+    path_hint_depth: int | None = None  # None: every parent folder
 
 
 @dataclass(frozen=True)
@@ -113,6 +132,20 @@ class JobSpec:
     examples: tuple[Example, ...] = ()
     response_schema: Mapping[str, Any] = field(default_factory=dict)
     semantic_hash: str = ""
+
+    @property
+    def model_fields(self) -> tuple[FieldSpec, ...]:
+        """Fields the model fills: everything except fields taken from the path."""
+        return tuple(f for f in self.fields if f.from_path is None)
+
+    @property
+    def path_fields(self) -> tuple[FieldSpec, ...]:
+        return tuple(f for f in self.fields if f.from_path is not None)
+
+    @property
+    def uses_path(self) -> bool:
+        """The result depends on where a unit lies, not only on its content: no sharing between duplicates."""
+        return self.input.path_hint is not PathHint.NONE or bool(self.path_fields)
 
     @property
     def manifest_path(self) -> Path:

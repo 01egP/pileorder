@@ -66,6 +66,14 @@ The dry-run estimate for this job was 23,429 input tokens before any call; the r
   Schema for strict structured output.
 - `pileorder scan` — finds images in a folder (recursive) and records them in a local SQLite manifest; skips
   unreadable or oversized files with a reason; links duplicate files so each is processed once.
+- **Several photos per product** — `input.group_by: folder` (one folder = one product) or `regex` (files sharing
+  a key such as `SKU-123_1.jpg`, `SKU-123_2.jpg`). The model gets all photos of a product in one item and is
+  told they show one thing; `max_images_per_unit` caps the photos sent, and `scan` lists the ones left out.
+  Adding or removing a photo sends that product back to the queue.
+- **Folder names as knowledge** — `input.path_hint: parents` adds a line like `Path: Shoes/Running` to each unit
+  (a hint: the photo wins when they disagree); `input.path_fields` fills a field straight from the path with a
+  regex, without the model and without tokens, and checks it like any other field. Both are off by default:
+  file names can be noise or leak internal codes into prompts.
 - `pileorder sample --n 30` — processes a random (seeded) sample and writes `report.md`: results, units that
   need review and why, tokens, **measured cost per unit**, and the projected cost and time for the whole set.
   Edit the config and sample again as often as needed.
@@ -142,8 +150,8 @@ fields:
 
 ## Not included yet
 
-Run `pileorder not-included` for the current list (PDFs, spreadsheet rows, several photos per unit, a review
-sheet, a database writer, an HTML report, Batch API mode).
+Run `pileorder not-included` for the current list (PDFs, spreadsheet rows, a review sheet, a database writer,
+an HTML report, Batch API mode).
 
 ## Development
 

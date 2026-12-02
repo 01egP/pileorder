@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 FIELD_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 RESERVED_FIELD_NAMES = {"id", "source", "needs_review", "status"}
+PATH_FIELD_TYPES = {"string", "enum", "date"}  # a path holds text; numbers and booleans would need parsing rules
 
 
 class _Strict(BaseModel):
@@ -25,13 +26,23 @@ class RawPathField(_Strict):
     field: str
     regex: str
 
+    @field_validator("regex")
+    @classmethod
+    def _value_group(cls, v: str) -> str:
+        try:
+            pattern = re.compile(v)
+        except re.error as e:
+            raise ValueError(f"invalid regex: {e}") from e
+        if "value" not in pattern.groupindex:
+            raise ValueError("the regex needs a named group `value`, e.g. '^[^/]+/(?P<value>[^/]+)/'")
+        return v
+
 
 class RawInput(_Strict):
     adapter: str = "images"
     path: str
     extensions: list[str] = ["jpg", "jpeg", "png", "webp", "gif"]
     max_file_mb: float = Field(20, gt=0)
-    # Planned (M2): accepted by the schema so the error names the milestone, not "unknown key".
     group_by: Literal["none", "folder", "regex"] = "none"
     group_regex: str | None = None
     max_images_per_unit: int | None = Field(None, ge=1)
@@ -39,6 +50,29 @@ class RawInput(_Strict):
     path_hint_depth: int | None = Field(None, ge=1)
     path_fields: list[RawPathField] = []
     csv: RawCsvInput | None = None
+
+    @model_validator(mode="after")
+    def _grouping(self) -> RawInput:
+        if self.group_by == "regex":
+            if not self.group_regex:
+                raise ValueError("group_by: regex needs `group_regex` with a named group `key`")
+            try:
+                pattern = re.compile(self.group_regex)
+            except re.error as e:
+                raise ValueError(f"group_regex: invalid regex: {e}") from e
+            if "key" not in pattern.groupindex:
+                raise ValueError("group_regex needs a named group `key`, e.g. '^(?P<key>[A-Z0-9-]+)_\\d+'")
+        elif self.group_regex is not None:
+            raise ValueError("`group_regex` is only for group_by: regex")
+        if self.max_images_per_unit is not None and self.group_by == "none":
+            raise ValueError("`max_images_per_unit` needs group_by: folder or regex")
+        if self.path_hint_depth is not None and self.path_hint != "parents":
+            raise ValueError("`path_hint_depth` is only for path_hint: parents")
+        names = [pf.field for pf in self.path_fields]
+        dupes = sorted({n for n in names if names.count(n) > 1})
+        if dupes:
+            raise ValueError(f"path_fields: field(s) listed twice: {', '.join(dupes)}")
+        return self
 
     @field_validator("extensions")
     @classmethod
@@ -146,6 +180,18 @@ class RawJob(_Strict):
         dupes = sorted({n for n in names if names.count(n) > 1})
         if dupes:
             raise ValueError(f"duplicate field names: {', '.join(dupes)}")
+        by_name = {f.name: f for f in self.fields}
+        for pf in self.input.path_fields:
+            f = by_name.get(pf.field)
+            if f is None:
+                raise ValueError(f"input.path_fields: '{pf.field}' is not one of the fields")
+            if f.type not in PATH_FIELD_TYPES:
+                raise ValueError(
+                    f"input.path_fields: '{pf.field}' is {f.type}; a value from the path can fill only "
+                    f"{', '.join(sorted(PATH_FIELD_TYPES))} fields"
+                )
+        if len(self.input.path_fields) == len(self.fields):
+            raise ValueError("every field comes from the path: at least one field must be left to the model")
         for i, ex in enumerate(self.examples):
             unknown = sorted(set(ex.output) - set(names))
             if unknown:
