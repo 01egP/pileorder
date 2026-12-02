@@ -7,13 +7,14 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
+from pileorder.engine.paths import path_hint
 from pileorder.errors import UnreadableInput
 from pileorder.interfaces import InputAdapter
 from pileorder.models import ChunkContext, ChunkRequest, TextPart, Unit, UnitPayload
 
 
 class LoadPayloads:
-    """adapter.load per unit, in worker threads (resizing images is CPU-bound).
+    """adapter.load per unit, in worker threads (resizing images is CPU-bound), plus the `Path:` line if on.
 
     A unit that cannot be read any more (deleted or broken since `scan`) fails on its own; the rest go on.
     """
@@ -33,11 +34,15 @@ class LoadPayloads:
 
     def _load(self, unit: Unit, ctx: ChunkContext) -> UnitPayload | str:
         try:
-            return self.adapter.load(unit, ctx.spec)
+            payload = self.adapter.load(unit, ctx.spec)
         except UnreadableInput as e:
             return f"cannot load: {e.reason}"
         except OSError as e:
             return f"cannot load: {e.strerror or e}"
+        hint = path_hint(unit, ctx.spec)
+        if hint is not None:
+            payload = UnitPayload(payload.unit_id, (TextPart(f"Path: {hint}"), *payload.parts))
+        return payload
 
 
 class BuildRequest:

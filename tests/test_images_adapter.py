@@ -54,7 +54,7 @@ def test_fingerprint_is_content_based(tmp_path):
     adapter = ImagesAdapter()
 
     def fp(p: Path) -> str:
-        return adapter.fingerprint(ScanEntry(p.name, p, "image", p.stat().st_size, 0))
+        return adapter.fingerprint(ScanEntry(p.name, (p,), "image", p.stat().st_size, 0))
 
     assert fp(a) == fp(b) != fp(c)
 
@@ -63,4 +63,4 @@ def test_fingerprint_rejects_non_images(tmp_path):
     bad = tmp_path / "bad.jpg"
     bad.write_bytes(b"\xff\xd8 not really")
     with pytest.raises(UnreadableInput, match="not a readable image"):
-        ImagesAdapter().fingerprint(ScanEntry("bad.jpg", bad, "image", 10, 0))
+        ImagesAdapter().fingerprint(ScanEntry("bad.jpg", (bad,), "image", 10, 0))
