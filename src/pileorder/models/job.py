@@ -80,6 +80,18 @@ class PdfSpec:
 
 
 @dataclass(frozen=True)
+class CsvSpec:
+    """Spreadsheet rows: one row = one unit. `input.path` is the CSV file."""
+
+    id_column: str
+    text_columns: tuple[str, ...] = ()
+    image_url_column: str | None = None  # http(s) URL of one image per row; downloaded at load, cached on disk
+    delimiter: str = ","
+    encoding: str = "utf-8"  # an ASCII-compatible encoding (utf-8, cp1251, latin-1, …): rows are found by byte offset
+    max_text_chars: int = 20_000  # text per row; the rest is cut, with a note to the model
+
+
+@dataclass(frozen=True)
 class InputSpec:
     adapter: str
     path: Path
@@ -91,6 +103,7 @@ class InputSpec:
     path_hint: PathHint = PathHint.NONE
     path_hint_depth: int | None = None  # None: every parent folder
     pdf: PdfSpec | None = None  # set for the pdf adapter only
+    csv: CsvSpec | None = None  # set for the csv adapter only
 
 
 @dataclass(frozen=True)

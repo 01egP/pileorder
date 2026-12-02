@@ -1,0 +1,30 @@
+sku,title,description,image_url
+SKU-1001,Lot 1001,"Size M, smoke-free home",https://raw.githubusercontent.com/01egP/pileorder/main/examples/clothing/photos/248bed38-bb76-4d26-a510-26afa75dc811.jpg
+SKU-1002,Lot 1002,"Size L, worn twice",https://raw.githubusercontent.com/01egP/pileorder/main/examples/clothing/photos/11f2ff4e-6b43-4071-b5b1-2036ec0fe8fe.jpg
+SKU-1003,Lot 1003,"Kids item, age 6-7",https://raw.githubusercontent.com/01egP/pileorder/main/examples/clothing/photos/0cd501af-4cce-460d-9431-637bf0d95499.jpg
+SKU-1004,Lot 1004,"Outgrown, fits age 4",https://raw.githubusercontent.com/01egP/pileorder/main/examples/clothing/photos/161964e5-6633-48b1-bfaf-1909e3656d19.jpg
+SKU-1005,Lot 1005,Child size 110 cm,https://raw.githubusercontent.com/01egP/pileorder/main/examples/clothing/photos/4f05360d-2a6e-4db8-9f4a-3b303e72d82e.jpg
+SKU-1006,Lot 1006,"EU 38, small mark, see photo",https://raw.githubusercontent.com/01egP/pileorder/main/examples/clothing/photos/0d639320-434a-469f-a9b7-d1f8e3b1f22a.jpg
+SKU-1007,Lot 1007,"For age 8, worn a few times",https://raw.githubusercontent.com/01egP/pileorder/main/examples/clothing/photos/10b131c9-2a02-4968-add2-075bebe4ad43.jpg
+SKU-1008,Lot 1008,"Kids item, age 6-7",https://raw.githubusercontent.com/01egP/pileorder/main/examples/clothing/photos/383509d9-0327-4c85-8dd4-722a38e66537.jpg
+SKU-1009,Lot 1009,"Size S, new with tags",https://raw.githubusercontent.com/01egP/pileorder/main/examples/clothing/photos/60e150bb-707c-42b6-a527-4acb9a7071f5.jpg
+SKU-1010,Lot 1010,One size,https://raw.githubusercontent.com/01egP/pileorder/main/examples/clothing/photos/36f8376d-99b9-4349-9a0a-9731897c15da.jpg
+SKU-1011,Lot 1011,"Size XL, washed and ironed",https://raw.githubusercontent.com/01egP/pileorder/main/examples/clothing/photos/2cbc567c-79b1-4c37-8f31-6a452650bb80.jpg
+SKU-1012,Lot 1012,"Size M, smoke-free home",https://raw.githubusercontent.com/01egP/pileorder/main/examples/clothing/photos/36bde3bf-3a55-4a16-baf9-d34f4f5ae19a.jpg
+SKU-1013,Lot 1013,"Size L, worn twice",https://raw.githubusercontent.com/01egP/pileorder/main/examples/clothing/photos/7c1be029-c26c-4628-9579-a043592532eb.jpg
+SKU-1014,Lot 1014,"EU 38, small mark, see photo",https://raw.githubusercontent.com/01egP/pileorder/main/examples/clothing/photos/4bd1a7b9-9a52-4a4b-802e-e9bfc9d3b9f4.jpg
+SKU-1015,Lot 1015,"Size S, new with tags",https://raw.githubusercontent.com/01egP/pileorder/main/examples/clothing/photos/69f40819-af7e-43f5-a4ea-87ebdc384305.jpg
+SKU-1016,Lot 1016,"Outgrown, fits age 4",https://raw.githubusercontent.com/01egP/pileorder/main/examples/clothing/photos/3f144818-2c26-4038-b48c-763981cc5b49.jpg
+SKU-1017,Men's chinos beige W32 L34,"Worn twice, no marks.",
+SKU-1018,"Girls' party dress, pink tulle",Age 8. Small stain on the hem.,
+SKU-1019,Grey wool beanie,New with tags.,
+SKU-1020,"Leather ankle boots, EU 42","Brown, resoled last year, good condition.",
+SKU-1021,"Denim jacket, women's M","Light wash, button front.",
+SKU-1022,"Running shorts, black","Men's L, quick-dry fabric, used.",
+SKU-1023,"Linen shirt, white","Short sleeves, men's M, like new.",
+SKU-1024,"Boys' long-sleeve top, striped","Age 5, navy and white, cotton.",
+SKU-1025,Pleated midi skirt,"Olive green, size 36, worn once.",
+SKU-1026,"Band tee, faded black","Unisex S, vintage print, small hole at the collar.",
+SKU-1027,"Compact umbrella, black","Automatic open, fits in a bag.",
+SKU-1028,Lot 1028,Size M,https://raw.githubusercontent.com/01egP/pileorder/main/examples/clothing/photos/missing.jpg
+SKU-1003,"Wool scarf, red",Repeated SKU: this row is skipped at scan.,
