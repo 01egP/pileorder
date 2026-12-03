@@ -1,4 +1,4 @@
-"""One export row per processed unit — shared by every format so they never disagree."""
+"""One export row per processed unit, shared by every format so they never disagree."""
 
 from __future__ import annotations
 

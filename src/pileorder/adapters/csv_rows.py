@@ -1,12 +1,12 @@
 """CSV adapter: one spreadsheet row = one unit; `input.path` is the CSV file.
 
-The unit id is the row's value in `csv.id_column` — the key that joins the results back to the client's sheet.
+The unit id is the row's value in `csv.id_column`: the key that joins the results back to the client's sheet.
 What goes to the model: the `text_columns` as "column: value" lines (empty cells left out), then the image from
 `image_url_column` when the row has one.
 
 Scan reads the file once, streaming. Each row's content hash (the columns sent, with their names) is taken on
 the way and travels on the entry (`RowEntry`); `size` / `mtime_ns` are the row's length and a stamp of that hash,
-so the scanner's cache sees exactly the rows that changed — not the whole file each time it is saved.
+so the scanner's cache sees exactly the rows that changed, not the whole file each time it is saved.
 
 Load finds a row by its byte offset: an index id -> offset is built once per process on the first load (one more
 pass over the file) and rebuilt when the file changes. A row whose content no longer matches its hash fails with
@@ -184,7 +184,7 @@ class _Lines:
     """Binary lines decoded one at a time, with the byte offset of the next unread line.
 
     `csv.reader` pulls exactly the lines a record needs, so the offset before each `next()` is where the record
-    starts — even when a quoted cell spans several lines.
+    starts, even when a quoted cell spans several lines.
     """
 
     def __init__(self, fh: IO[bytes], encoding: str, path: Path, line: int = 0) -> None:
@@ -209,7 +209,7 @@ class _Lines:
             return raw.decode(self.encoding)
         except UnicodeDecodeError:
             raise ConfigError(
-                f"{self.path.name}, line {self.line}: not valid {self.name} text — set input.csv.encoding "
+                f"{self.path.name}, line {self.line}: not valid {self.name} text; set input.csv.encoding "
                 "(e.g. cp1251, latin-1)"
             ) from None
 
@@ -333,7 +333,7 @@ def _text(row: _Row, max_chars: int) -> str:
 
 
 def fetch_image(url: str, cache_dir: Path, max_bytes: int) -> Path:
-    """The image at `url` as a file in `cache_dir` — downloaded on the first call, read from disk after that.
+    """The image at `url` as a file in `cache_dir`: downloaded on the first call, read from disk after that.
 
     Raises `UnreadableInput` with a short reason (HTTP status, timeout, too large, not an image).
     """

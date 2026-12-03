@@ -27,7 +27,7 @@ class RetryPolicy:
         self.max_attempts = max_attempts
 
     def decide(self, outcome: ChunkOutcome, attempts: Mapping[str, int]) -> RetryDecision:
-        """`attempts` — how many times each unit has been sent in this run, including this chunk."""
+        """`attempts`: how many times each unit has been sent in this run, including this chunk."""
         requeue: list[str] = []
         give_up = dict(outcome.failed)
         reasons = {**{i: MISSING_FROM_RESPONSE for i in outcome.missing_ids}, **outcome.invalid}

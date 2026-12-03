@@ -23,7 +23,7 @@ class NotYetAvailable(PileorderError):
     def __init__(self, feature: str, milestone: str) -> None:
         self.feature = feature
         self.milestone = milestone
-        super().__init__(f"{feature} is planned for {milestone} — not available in this version.")
+        super().__init__(f"{feature} is planned for {milestone}; not available in this version.")
 
 
 class ProviderError(PileorderError):
@@ -45,6 +45,10 @@ class ConfigChanged(PileorderError):
             f"the config changed since {stale} units were processed by `run`. Re-run with --force to process "
             "them again with the new config, or restore the old config to continue."
         )
+
+
+class ExportError(PileorderError):
+    """Writing results to their target failed (a database refused the rows or could not be reached)."""
 
 
 class ManifestError(PileorderError):

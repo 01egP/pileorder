@@ -46,7 +46,7 @@ class OpenAIProvider:
         max_retries: int = DEFAULT_MAX_RETRIES,
         timeout_s: float = DEFAULT_TIMEOUT_S,
     ) -> None:
-        """`client` — an `AsyncOpenAI`-compatible object (tests pass a stub); by default one is made from
+        """`client`: an `AsyncOpenAI`-compatible object (tests pass a stub); by default one is made from
         the `OPENAI_API_KEY` environment variable."""
         self.model = model
         if client is None:

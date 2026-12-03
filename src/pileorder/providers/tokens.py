@@ -80,7 +80,7 @@ IMAGE_SCHEMES: Mapping[str, ImageScheme] = {
     "gpt-4o": TileScheme(85, 170),
     "gpt-4o-mini": TileScheme(2833, 5667),
 }
-# Not in the guide: measured on live runs (2026-12-01, 512 / 1024 / 1024 × 768 px images, ~1.55–1.66 per patch).
+# Not in the guide: measured on live runs (2026-12-01, 512 / 1024 / 1024 × 768 px images, ~1.55-1.66 per patch).
 MEASURED_SCHEMES: Mapping[str, ImageScheme] = {
     "gpt-6-luna": PatchScheme(1.62),
 }
@@ -108,7 +108,7 @@ def estimate_note(model: str) -> str:
     )
 
 
-# Text: the pieces the o200k tokenizer splits on — a word with the space before it, digits in groups of three
+# Text: the pieces the o200k tokenizer splits on: a word with the space before it, digits in groups of three
 # (a space before a number is a token of its own), runs of punctuation, line breaks, runs of spaces.
 _PIECES = re.compile(r" ?[^\W\d_]+| ?\d+| ?[^\w\s]+|_+|\n|\s+")
 WORD_CHARS = 9  # a word costs a token, plus one per this many characters after the first
@@ -117,7 +117,7 @@ PUNCT_CHARS = 3  # a run of punctuation (`': {'`) costs a token per this many ch
 
 def text_tokens(text: str) -> int:
     """Close to o200k on the texts pileorder sends (checked 2026-12-02 against tiktoken): invoice text with
-    tables of numbers within 2%, prompts, schemas and prose 3–8% over. Characters ÷ 4 was 30–40% under on
+    tables of numbers within 2%, prompts, schemas and prose 3-8% over. Characters ÷ 4 was 30-40% under on
     numbers, which a PDF table is full of."""
     n = 0
     for m in _PIECES.finditer(text):

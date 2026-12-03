@@ -125,7 +125,7 @@ def export(
     config: ConfigOption = Path("job.yaml"),
     formats: Annotated[
         list[str] | None,
-        typer.Option("--format", "-f", help="csv, json, jsonl (comma-separated or repeated); default: the config."),
+        typer.Option("--format", "-f", help="csv, json, jsonl, review, db (comma-separated or repeated); default: the config."),
     ] = None,
 ) -> None:
     """Write the results from the manifest to files. Calls no API; repeat it any time."""
@@ -140,7 +140,7 @@ def export(
 
 
 class _ProgressLine:
-    """A one-line progress display on stderr — only when stderr is a terminal."""
+    """A one-line progress display on stderr, only when stderr is a terminal."""
 
     def __init__(self, pipeline: Pipeline) -> None:
         self.pipeline = pipeline
@@ -180,7 +180,7 @@ def init(directory: Annotated[Path, typer.Argument()] = Path(".")) -> None:
 def not_included() -> None:
     """List planned features that are not in this version yet."""
     for p in planned_features():
-        typer.echo(f"- {p.feature} — {p.milestone}")
+        typer.echo(f"- {p.feature} ({p.milestone})")
 
 
 def _version(value: bool) -> None:
