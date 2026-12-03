@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from pileorder.adapters.csv_rows import CsvRowsAdapter
 from pileorder.adapters.images import ImagesAdapter
+from pileorder.adapters.pdf import PdfAdapter
 from pileorder.interfaces import InputAdapter
 from pileorder.plugins import Registry
 
 ADAPTERS: Registry[InputAdapter] = Registry("input adapter")
 ADAPTERS.register("images", ImagesAdapter)
-ADAPTERS.register_planned("pdf", "pdf input", "M2")
-ADAPTERS.register_planned("csv", "spreadsheet rows (csv input)", "M2")
+ADAPTERS.register("pdf", PdfAdapter)
+ADAPTERS.register("csv", CsvRowsAdapter)

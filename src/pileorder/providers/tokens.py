@@ -14,7 +14,9 @@ most expensive current patch multiplier and the estimate is marked rough. Reason
 from __future__ import annotations
 
 import io
+import json
 import math
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -78,7 +80,7 @@ IMAGE_SCHEMES: Mapping[str, ImageScheme] = {
     "gpt-4o": TileScheme(85, 170),
     "gpt-4o-mini": TileScheme(2833, 5667),
 }
-# Not in the guide: measured on live runs (2026-12-01, 512 / 1024 / 1024 × 768 px images, ~1.55–1.66 per patch).
+# Not in the guide: measured on live runs (2026-12-01, 512 / 1024 / 1024 × 768 px images, ~1.55-1.66 per patch).
 MEASURED_SCHEMES: Mapping[str, ImageScheme] = {
     "gpt-6-luna": PatchScheme(1.62),
 }
@@ -106,8 +108,39 @@ def estimate_note(model: str) -> str:
     )
 
 
+# Text: the pieces the o200k tokenizer splits on: a word with the space before it, digits in groups of three
+# (a space before a number is a token of its own), runs of punctuation, line breaks, runs of spaces.
+_PIECES = re.compile(r" ?[^\W\d_]+| ?\d+| ?[^\w\s]+|_+|\n|\s+")
+WORD_CHARS = 9  # a word costs a token, plus one per this many characters after the first
+PUNCT_CHARS = 3  # a run of punctuation (`': {'`) costs a token per this many characters
+
+
 def text_tokens(text: str) -> int:
-    return math.ceil(len(text) / CHARS_PER_TOKEN)
+    """Close to o200k on the texts pileorder sends (checked 2026-12-02 against tiktoken): invoice text with
+    tables of numbers within 2%, prompts, schemas and prose 3-8% over. Characters ÷ 4 was 30-40% under on
+    numbers, which a PDF table is full of."""
+    n = 0
+    for m in _PIECES.finditer(text):
+        piece = m.group()
+        body = piece.lstrip(" ")
+        if not body:  # spaces only
+            n += 1 if len(piece) > 1 else 0
+        elif body[0].isdigit():
+            n += math.ceil(len(body) / 3) + (piece[0] == " ")
+        elif body[0].isalpha():
+            n += 1 + (len(body) - 1) // WORD_CHARS
+        elif body[0] == "\n" or body[0].isspace():
+            n += 1
+        else:
+            n += math.ceil(len(body) / PUNCT_CHARS)
+    return n
+
+
+def schema_tokens(schema: Mapping[str, Any]) -> int:
+    """The response schema as the API counts it: compact JSON, about 4 characters a token (o200k on the demo
+    schemas; a live invoice run matched it within a few tokens). Text rules overcount JSON punctuation."""
+    blob = json.dumps(schema, separators=(",", ":"), ensure_ascii=False, default=dict)
+    return math.ceil(len(blob) / CHARS_PER_TOKEN)
 
 
 def image_tokens(part: ImagePart, scheme: ImageScheme = ROUGH_SCHEME) -> int:
@@ -118,7 +151,7 @@ def image_tokens(part: ImagePart, scheme: ImageScheme = ROUGH_SCHEME) -> int:
 
 def estimate_input(request: ChunkRequest, model: str = "") -> int:
     scheme, _ = image_scheme(model)
-    total = text_tokens(request.system_prompt) + text_tokens(str(request.response_schema))
+    total = text_tokens(request.system_prompt) + schema_tokens(request.response_schema)
     for payload in request.payloads:
         for part in payload.parts:
             total += text_tokens(part.text) if isinstance(part, TextPart) else image_tokens(part, scheme)

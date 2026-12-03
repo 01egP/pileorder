@@ -43,8 +43,8 @@ class FakeProvider:
         latency_s: float = 0.0,
         crash_on_call: int | None = None,
     ) -> None:
-        """`poison` — unit ids that make every request containing them fail (refusal).
-        `crash_on_call` — raise `RuntimeError` on that call number (1-based), to simulate a killed process."""
+        """`poison`: unit ids that make every request containing them fail (refusal).
+        `crash_on_call`: raise `RuntimeError` on that call number (1-based), to simulate a killed process."""
         self._script = list(script)
         self.poison = set(poison)
         self.latency_s = latency_s

@@ -1,4 +1,4 @@
-"""ChunkWorker: runs the chunk workflow — an ordered list of small actions sharing one context."""
+"""ChunkWorker: runs the chunk workflow, an ordered list of small actions sharing one context."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from pileorder.engine.actions import (
     BuildRequest,
     CallModel,
+    FillPathFields,
     LoadPayloads,
     MatchItems,
     RunChecks,
@@ -33,7 +34,7 @@ class ChunkWorker:
         limit: asyncio.Semaphore,
         checks: Mapping[str, Sequence[FieldCheck]] | None = None,
     ) -> ChunkWorker:
-        """The M1 workflow: load → build → call → match → validate → checks → usage."""
+        """load → build → call → match → validate → path fields → checks → usage."""
         return cls(
             spec,
             [
@@ -42,6 +43,7 @@ class ChunkWorker:
                 CallModel(provider, limit),
                 MatchItems(),
                 ValidateSchema(),
+                FillPathFields(),
                 RunChecks(checks or {}),
                 SplitUsage(),
             ],

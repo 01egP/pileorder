@@ -13,18 +13,34 @@ from typing import Any
 from pileorder.errors import ConfigError
 from pileorder.job.loader import load_raw
 from pileorder.job.prices import packaged_price
-from pileorder.job.raw_models import RawField, RawJob, RawModel
+from pileorder.job.raw_models import (
+    DEFAULT_DB_URL_ENV,
+    DEFAULT_EXTENSIONS,
+    RawBatching,
+    RawDbOutput,
+    RawField,
+    RawInput,
+    RawJob,
+    RawModel,
+)
 from pileorder.job.schema_builder import build_response_schema
 from pileorder.models import (
+    PDF_PAGES_PER_UNIT,
     BatchingSpec,
+    CsvSpec,
+    DbSpec,
     EnumSpec,
     Example,
     FieldSpec,
     FieldType,
+    GroupBy,
     InputSpec,
     JobSpec,
     ModelSpec,
     OutputSpec,
+    PathHint,
+    PdfMode,
+    PdfSpec,
     Price,
 )
 from pileorder.plugins import FEATURES
@@ -41,7 +57,10 @@ class JobCompiler:
         base = config_path.parent
         self._reject_planned(raw)
 
-        fields = tuple(self._field(f, raw.model.enum_in_schema_max, base) for f in raw.fields)
+        from_path = {pf.field: re.compile(pf.regex) for pf in raw.input.path_fields}
+        fields = tuple(
+            self._field(f, raw.model.enum_in_schema_max, base, from_path.get(f.name)) for f in raw.fields
+        )
         spec = JobSpec(
             job=raw.job,
             config_path=config_path,
@@ -49,8 +68,15 @@ class JobCompiler:
             input=InputSpec(
                 adapter=raw.input.adapter,
                 path=_resolve(base, raw.input.path),
-                extensions=tuple(raw.input.extensions),
+                extensions=tuple(_extensions(raw.input)),
                 max_file_bytes=int(raw.input.max_file_mb * _MB),
+                group_by=GroupBy(raw.input.group_by),
+                group_regex=re.compile(raw.input.group_regex) if raw.input.group_regex else None,
+                max_images_per_unit=raw.input.max_images_per_unit,
+                path_hint=PathHint(raw.input.path_hint),
+                path_hint_depth=raw.input.path_hint_depth,
+                pdf=_pdf(raw.input),
+                csv=_csv(raw.input),
             ),
             model=ModelSpec(
                 provider=raw.model.provider,
@@ -61,33 +87,33 @@ class JobCompiler:
                 price=_price(raw.model),
             ),
             batching=BatchingSpec(
-                chunk_size=raw.batching.chunk_size,
+                chunk_size=_chunk_size(raw.batching, _pdf(raw.input)),
                 concurrency=raw.batching.concurrency,
                 max_attempts=raw.batching.max_attempts,
                 max_images_per_request=raw.batching.max_images_per_request,
             ),
-            output=OutputSpec(formats=tuple(dict.fromkeys(raw.output.formats)), dir=_resolve(base, raw.output.dir)),
+            output=OutputSpec(
+                formats=tuple(dict.fromkeys(raw.output.formats)),
+                dir=_resolve(base, raw.output.dir),
+                db=_db(raw.output.db, base),
+            ),
             instructions=raw.instructions.strip(),
             fields=fields,
             examples=tuple(Example(e.input_hint, MappingProxyType(dict(e.output))) for e in raw.examples),
-            response_schema=MappingProxyType(build_response_schema(fields)),
+            response_schema=MappingProxyType(build_response_schema(f for f in fields if f.from_path is None)),
             semantic_hash=semantic_hash(raw, fields),
         )
         return spec
 
     @staticmethod
     def _reject_planned(raw: RawJob) -> None:
-        if raw.input.group_by != "none":
-            FEATURES.reject_planned("group_by")
-        if raw.input.path_hint != "none":
-            FEATURES.reject_planned("path_hint")
-        if raw.input.path_fields:
-            FEATURES.reject_planned("path_fields")
         if raw.batching.mode == "batch":
             FEATURES.reject_planned("batch_mode")
 
     @staticmethod
-    def _field(raw: RawField, enum_in_schema_max: int, base: Path) -> FieldSpec:
+    def _field(
+        raw: RawField, enum_in_schema_max: int, base: Path, from_path: re.Pattern[str] | None = None
+    ) -> FieldSpec:
         enum = None
         if raw.type == "enum":
             values = _load_enum_values(raw, base)
@@ -116,13 +142,75 @@ class JobCompiler:
             max_length=raw.max_length,
             pattern=re.compile(raw.regex) if raw.regex else None,
             enum=enum,
+            from_path=from_path,
         )
+
+
+def _extensions(raw: RawInput) -> list[str]:
+    if raw.extensions is not None:
+        return raw.extensions
+    return DEFAULT_EXTENSIONS.get(raw.adapter, DEFAULT_EXTENSIONS["images"])
+
+
+def _pdf(raw: RawInput) -> PdfSpec | None:
+    if raw.adapter != "pdf":
+        return None
+    p = raw.pdf
+    if p is None:
+        return PdfSpec()
+    return PdfSpec(mode=PdfMode(p.mode), min_text_chars=p.min_text_chars, max_text_chars=p.max_text_chars)
+
+
+def _csv(raw: RawInput) -> CsvSpec | None:
+    c = raw.csv
+    if raw.adapter != "csv" or c is None:
+        return None
+    return CsvSpec(
+        id_column=c.id_column,
+        text_columns=tuple(c.text_columns),
+        image_url_column=c.image_url_column,
+        delimiter=c.delimiter,
+        encoding=c.encoding,
+        max_text_chars=c.max_text_chars,
+    )
+
+
+def _chunk_size(raw: RawBatching, pdf: PdfSpec | None) -> int:
+    """PDF pages sent as images: a unit may carry up to `PDF_PAGES_PER_UNIT` of them, but the manifest counts
+    one file per unit, so the planner's image cap cannot see them. Fewer units per request keep a request within
+    `max_images_per_request` (a 10-page scan goes alone with the default cap of 12)."""
+    if pdf is None or pdf.mode is PdfMode.TEXT:
+        return raw.chunk_size
+    return max(1, min(raw.chunk_size, raw.max_images_per_request // PDF_PAGES_PER_UNIT))
 
 
 def _price(raw: RawModel) -> Price | None:
     if raw.price is not None:
         return Price(Decimal(str(raw.price.input_per_1m)), Decimal(str(raw.price.output_per_1m)), source="config")
     return packaged_price(raw.provider, raw.name)
+
+
+def _db(raw: RawDbOutput | None, base: Path) -> DbSpec | None:
+    if raw is None:
+        return None
+    return DbSpec(
+        table=raw.table,
+        url=sqlite_url_relative_to(raw.url, base) if raw.url is not None else None,
+        url_env=raw.url_env or DEFAULT_DB_URL_ENV,
+        columns=MappingProxyType(dict(raw.columns)),
+        create_table=raw.create_table,
+        batch_size=raw.batch_size,
+        max_attempts=raw.max_attempts,
+    )
+
+
+def sqlite_url_relative_to(url: str, base: Path) -> str:
+    """`sqlite:///out/results.db` is relative to the config's folder (like every path in the config);
+    `sqlite:////abs/path.db` is absolute. Other URLs are left as they are."""
+    prefix = "sqlite:///"
+    if not url.startswith(prefix) or url.startswith(prefix + "/"):
+        return url
+    return prefix + "/" + _resolve(base, url[len(prefix):]).as_posix().lstrip("/")
 
 
 def _resolve(base: Path, value: str) -> Path:
@@ -152,7 +240,7 @@ def semantic_hash(raw: RawJob, fields: tuple[FieldSpec, ...]) -> str:
     """Hash of everything that changes what the model returns.
 
     Covers model, instructions, fields (with the loaded enum values, not the file path), examples,
-    grouping and path settings. Not covered: output, concurrency, chunking, input/state paths.
+    grouping and path settings, PDF and CSV settings. Not covered: output, concurrency, chunking, input/state paths.
     """
     material: dict[str, Any] = {
         "model": {
@@ -174,6 +262,18 @@ def semantic_hash(raw: RawJob, fields: tuple[FieldSpec, ...]) -> str:
             "path_fields": [pf.model_dump() for pf in raw.input.path_fields],
         },
     }
+    if raw.input.adapter == "pdf":  # only for PDF jobs: the hash of image jobs stays as it was
+        pdf = _pdf(raw.input)
+        assert pdf is not None
+        material["input"]["pdf"] = {
+            "mode": pdf.mode.value,
+            "min_text_chars": pdf.min_text_chars,
+            "max_text_chars": pdf.max_text_chars,
+            "pages_per_unit": PDF_PAGES_PER_UNIT,
+        }
+    if raw.input.adapter == "csv" and raw.input.csv is not None:
+        # The columns sent are in each row's content hash; what is cut and how is the job's.
+        material["input"]["csv"] = {"max_text_chars": raw.input.csv.max_text_chars}
     blob = json.dumps(material, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 

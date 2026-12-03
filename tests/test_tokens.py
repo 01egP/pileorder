@@ -13,6 +13,7 @@ from pileorder.providers.tokens import (
     estimate_note,
     estimate_output,
     image_scheme,
+    text_tokens,
 )
 
 
@@ -98,3 +99,17 @@ def test_output_is_sized_from_field_limits():
 def test_output_without_field_specs_uses_defaults():
     fields = [FieldSpec("title", FieldType.STRING)]
     assert estimate_output(_request(fields, 2)) == estimate_output(_request(fields, 1)) * 2 > 0
+
+
+@pytest.mark.parametrize(
+    ("text", "o200k"),
+    [
+        ("Pallet transport, Hamburg - Rotterdam 8 310.00 2,480.00\n", 20),
+        ("Total EUR 227,322.88", 8),
+        ("Treat it as a hint only: when the photos contradict it, trust the photos.", 17),
+        ("Description Qty Unit price Amount (EUR)\n" + "Customs handling fee 4 45.00 180.00\n" * 28, 428),
+    ],
+)
+def test_text_estimate_is_close_to_o200k_on_numbers_and_prose(text, o200k):
+    """Counts from tiktoken o200k_base (2026-12-02). Characters ÷ 4 was 30-40% under on invoice tables."""
+    assert o200k * 0.9 <= text_tokens(text) <= o200k * 1.1

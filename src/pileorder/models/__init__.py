@@ -10,19 +10,34 @@ from pileorder.models.chunk import (
     Usage,
 )
 from pileorder.models.job import (
+    PDF_PAGES_PER_UNIT,
     BatchingSpec,
+    CsvSpec,
+    DbSpec,
     EnumSpec,
     Example,
     FieldSpec,
     FieldType,
+    GroupBy,
     InputSpec,
     JobSpec,
     ModelSpec,
     OutputSpec,
+    PathHint,
+    PdfMode,
+    PdfSpec,
     Price,
 )
-from pileorder.models.run import Money, ReportData, RunMode, RunPlan, RunResult, ScanReport
+from pileorder.models.run import (
+    Money,
+    ReportData,
+    RunMode,
+    RunPlan,
+    RunResult,
+    ScanReport,
+)
 from pileorder.models.unit import (
+    DroppedFile,
     ImagePart,
     Part,
     ScanEntry,
@@ -34,15 +49,20 @@ from pileorder.models.unit import (
 )
 
 __all__ = [
+    "PDF_PAGES_PER_UNIT",
     "BatchingSpec",
     "CheckFailure",
     "ChunkContext",
     "ChunkOutcome",
     "ChunkRequest",
+    "CsvSpec",
+    "DbSpec",
+    "DroppedFile",
     "EnumSpec",
     "Example",
     "FieldSpec",
     "FieldType",
+    "GroupBy",
     "ImagePart",
     "InputSpec",
     "JobSpec",
@@ -50,6 +70,9 @@ __all__ = [
     "Money",
     "OutputSpec",
     "Part",
+    "PathHint",
+    "PdfMode",
+    "PdfSpec",
     "Price",
     "ProviderResponse",
     "ReportData",

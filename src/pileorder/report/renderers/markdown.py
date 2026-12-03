@@ -26,16 +26,22 @@ def render_markdown(data: ReportData) -> str:
     r = data.result
     processed = r.done + r.failed
     lines = [
-        f"# Sample report — {data.job}",
+        f"# Sample report: {data.job}",
         "",
         f"Model: {data.model}. Requests of up to {data.chunk_size} units, {data.concurrency} at a time.",
         "",
         "## Results",
         "",
-        f"- Units processed: {processed} — {r.done} done ({r.needs_review} need review), {r.failed} failed",
+        f"- Units processed: {processed}; {r.done} done ({r.needs_review} need review), {r.failed} failed",
         f"- Requests: {r.requests}; tokens: {r.usage.input_tokens:,} in / {r.usage.output_tokens:,} out",
         f"- Time: {_duration(r.elapsed_s)}",
     ]
+    if data.files_per_unit is not None:
+        avg, most = data.files_per_unit
+        lines.append(
+            f"- Photos per unit: {avg:.1f} on average, up to {most} (each photo adds input tokens; "
+            "max_images_per_unit caps it)"
+        )
     if data.prefix_share is not None:
         lines.append(
             f"- Shared instructions and schema: about {data.prefix_share:.0%} of input tokens "

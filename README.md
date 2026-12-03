@@ -1,48 +1,51 @@
 # pileorder
 
-Turn piles of images into structured, checked data with AI.
+Turn piles of images, PDFs or spreadsheet rows into structured, checked data with AI.
 
-pileorder is a small command-line tool for one-off batch jobs: point it at a folder of product photos
-(or other images), describe the fields you want in a YAML config — title, a category from your own list,
-attributes, tags — and get back one checked row per image. Each job is a config, not new code.
+pileorder is a small command-line tool for one-off batch jobs: point it at a folder of photos or PDF documents,
+or at a CSV sheet, describe the fields you want in a YAML config (a title, a category from your own list,
+attributes, tags, values read off a document) and get back one checked row per item, as CSV, JSON or rows in your
+database. Each job is a config, not new code.
 
-> **Status: early development.** The pipeline is being built in stages; this README lists only what works
-> today. See [docs/ARCHITECTURE.md](https://github.com/01egP/pileorder/blob/main/docs/ARCHITECTURE.md) for the design.
+> **Status: 0.2.** Images, PDF documents and spreadsheet rows in; CSV, JSON, a review sheet and SQLite or
+> Postgres out. This README lists only what works today; `pileorder not-included` lists what does not yet.
+> The design is in [docs/ARCHITECTURE.md](https://github.com/01egP/pileorder/blob/main/docs/ARCHITECTURE.md).
 
 ## How it works
 
-pileorder processes **units**: one thing goes in, one checked row comes out. Today a unit is one image file, and
-the image can show anything — the config, not the code, decides which fields come back. A few shapes of jobs:
+pileorder processes **units**: one thing goes in, one checked row comes out. A unit is an image (or several
+photos of one product), a PDF document or a row of a spreadsheet, and it can show anything: the config, not the
+code, decides which fields come back. A few shapes of jobs:
 
-- product photo → title, category from your list, color, alt text;
-- photo of a receipt → vendor, date, total;
-- screenshot → the values shown on it.
+- product photos → title, category from your list, color, alt text;
+- invoices or receipts as PDF → vendor, date, total;
+- a seller's spreadsheet of listings → clean catalog fields, written straight into the store's database.
 
-The demo below is the one measured on real data; the other lines show what a config can ask for, not tested
-results. PDF documents, spreadsheet rows and several photos per unit are planned as new kinds of units: the
-engine works with units, not images, and each kind plugs in as an input adapter. `pileorder not-included` lists
-what is not there yet.
+Each kind of input plugs into the engine as an adapter, and each output as an exporter, so a new kind of job is
+a config. The demo below is measured on real data; [`examples/`](https://github.com/01egP/pileorder/tree/main/examples)
+has synthetic invoices and a product sheet to try the PDF and CSV inputs on.
 
 ## Demo: 50 clothing photos → catalog rows
 
-[`examples/clothing/`](https://github.com/01egP/pileorder/tree/main/examples/clothing) is a complete job: 50 photos of second-hand clothes from a
-public-domain dataset ([source and license](https://github.com/01egP/pileorder/blob/main/examples/clothing/SOURCE.md)), a config asking for a title, a category
-from a list of ten, whether the item is for kids, color, material, alt text and tags, and the dataset's own labels
-to compare against.
+[`examples/clothing/`](https://github.com/01egP/pileorder/tree/main/examples/clothing) is a complete job: 50 photos
+of second-hand clothes from a public-domain dataset
+([source and license](https://github.com/01egP/pileorder/blob/main/examples/clothing/SOURCE.md)), a config asking
+for a title, a category from a list of ten, whether the item is for kids, color, material, alt text and tags, and
+the dataset's own labels to compare against.
 
 Run on `gpt-6-luna` (`reasoning_effort: low`, 6 photos per request, 4 requests at a time), December 2026:
 
 | | |
 |---|---|
 | Processed | 50 of 50, 0 failed, 1 sent to review |
-| Tokens | 22,923 in / 3,304 out — about 460 in / 66 out per photo |
-| Cost | $0.0039 for the 50 photos — **about $0.08 per 1,000 photos** at the model's list prices |
+| Tokens | 22,923 in / 3,304 out, about 460 in / 66 out per photo |
+| Cost | $0.0039 for the 50 photos, **about $0.08 per 1,000 photos** at the model's list prices |
 | Time | about 0.4 s per photo at 4 parallel requests (limited by the API key's rate limits, not by pileorder) |
 | `category` vs the dataset's label | 46 / 50 |
 | `for_kids` vs the dataset's label | 44 / 50 |
 
 Of the four category mismatches, two are arguably the label's fault (a blazer labelled `Longsleeve`, a utility
-jacket labelled `Shirt` — the model said `Outerwear`), one is a sundress-like item labelled `Skirt`, and one is a
+jacket labelled `Shirt`; the model said `Outerwear`), one is a sundress-like item labelled `Skirt`, and one is a
 pair of tights labelled `Pants`: the model found no category that fits, answered `Other`, and the row was marked
 for review instead of being forced into a wrong category. Four of the six `for_kids` mismatches are items the
 dataset calls adult that the model took for children's (among them shoes with a monster-truck print and pink plush
@@ -55,35 +58,86 @@ A few result rows (`out/results.csv`, some columns left out):
 | Black and white graphic T-shirt | T-Shirt | false | Black and white | short sleeve; graphic; colorblock | false |
 | Black two-button blazer | Outerwear | false | Black | blazer; two-button; notched lapels | false |
 | Pink embroidered ankle boots | Shoes | true | pink | ankle boots; embroidered; ribbon ties | false |
-| Navy footed tights | Other | false | navy | tights; footed | true — `category: no allowed value fits (escape value)` |
+| Navy footed tights | Other | false | navy | tights; footed | true: `category: no allowed value fits (escape value)` |
 
 The dry-run estimate for this job was 23,429 input tokens before any call; the real runs used 22,923.
 
 ## What works now
 
+**Input**
+
+- **Images** from a folder (recursive). `pileorder scan` records them in a local SQLite manifest, skips unreadable
+  or oversized files with a reason and links duplicate files, so each is processed once.
+- **Several photos per product**: `input.group_by: folder` (one folder = one product) or `regex` (files sharing
+  a key such as `SKU-123_1.jpg`, `SKU-123_2.jpg`). The model gets all photos of a product in one item and is
+  told they show one thing; `max_images_per_unit` caps the photos sent, and `scan` lists the ones left out.
+  Adding or removing a photo sends that product back to the queue.
+- **PDF documents**, `input.adapter: pdf`: one document = one unit. Page by page, a page with a text layer
+  goes to the model as text and a scanned page as an image (`pdf.mode: auto`); `text` or `image` force one way
+  (`image` keeps the layout of tables and forms). A document over 10 pages is split into 10-page units
+  (`report.pdf#p11-20`), and `scan` says which documents were split. Password-protected or broken files are
+  skipped with a reason. Try it on `examples/invoices/`.
+- **Spreadsheet rows**, `input.adapter: csv`: one row = one unit, its id from the column you name
+  (`csv.id_column`), so results join back to your sheet. `text_columns` go to the model as `column: value`
+  lines; `image_url_column` adds the row's photo, downloaded at run time (timeout, size cap, retries) and cached
+  once per URL. A link that fails fails only its row, with the reason (`HTTP 404`); `run --retry-failed` tries
+  again. Rows with an empty or repeated id are skipped with a reason; editing one row sends only that row back
+  to the queue. Delimiter and encoding are set in the config. Try it on `examples/products/`.
+- **Folder names as knowledge**: `input.path_hint: parents` adds a line like `Path: Shoes/Running` to each unit
+  (a hint: the photo wins when they disagree); `input.path_fields` fills a field straight from the path with a
+  regex, without the model and without tokens, and checks it like any other field. Both are off by default:
+  file names can be noise or leak internal codes into prompts.
+
+**Processing**
+
 - **Job config in YAML**, validated up front with clear errors. Field types: `string`, `integer`, `number`,
   `boolean`, `date`, `enum`, `list[string]`; enum values inline or from a file. The config compiles into one JSON
   Schema for strict structured output.
-- `pileorder scan` — finds images in a folder (recursive) and records them in a local SQLite manifest; skips
-  unreadable or oversized files with a reason; links duplicate files so each is processed once.
-- `pileorder sample --n 30` — processes a random (seeded) sample and writes `report.md`: results, units that
+- `pileorder sample --n 30` processes a random (seeded) sample and writes `report.md`: results, units that
   need review and why, tokens, **measured cost per unit**, and the projected cost and time for the whole set.
   Edit the config and sample again as often as needed.
-- `pileorder run` — processes every pending unit, several per request, a few requests at a time. Units missing
+- `pileorder run` processes every pending unit, several per request, a few requests at a time. Units missing
   from an answer or broken are retried in smaller requests; one unit that keeps failing fails alone. Stop it
   any time and run it again: finished units are never sent twice, and the sample's results are reused.
 - **Checks** on every answer: required fields, dates, values from your list (with the closest value suggested,
-  never silently replaced), word / item / length limits, regex. A unit that fails a check is kept and marked
+  never silently replaced), word, item and length limits, regex. A unit that fails a check is kept and marked
   `needs_review`.
-- `pileorder export` — `results.csv` / `.json` / `.jsonl`, one row per unit with `needs_review` and the reasons.
-- `pileorder status` — unit counts by status and what has been spent so far.
-- `--dry-run` on `sample` / `run` — build the requests and estimate tokens and cost without an API key.
+- `pileorder status` shows unit counts by status and what has been spent so far.
+- `--dry-run` on `sample` and `run` builds the requests and estimates tokens and cost without an API key.
   Images are counted with each model's documented scheme; an unknown model gets a rough, high estimate.
   The sample measures the real numbers.
 
+**Output**
+
+- `pileorder export` writes `results.csv`, `.json` or `.jsonl`: one row per unit with `needs_review` and the
+  reasons.
+- **Review sheet** `review.csv` (format `review`): one line per thing to check, `id, source, field, value,
+  reason, suggestion` for each failed check, and a line with the error for each failed unit.
+- **Database** (format `db`): finished units go into a SQLite or Postgres table, upserted by id, so a second
+  export updates rows instead of duplicating them. The table is created if it does not exist; an existing table
+  is used as it is, and `output.db.columns` maps export columns to its column names (`id` must be mapped, it is
+  the upsert key; columns left out are not written). Rows go in batches of 500, one transaction each, and a batch that hits a dropped connection or a
+  lock is retried on a fresh connection. Failed units are never written (an empty upsert would wipe a row you
+  already have); they are in the review sheet instead.
+
+```yaml
+output:
+  formats: [csv, review, db]
+  dir: ./out
+  db:
+    table: catalog_import
+    columns: {id: sku, title: name, category: category_name, needs_review: needs_review}
+```
+
+The database URL is read from `PILEORDER_DB_URL` (in the environment or `.env`; `output.db.url_env` names
+another variable): `sqlite:///path/to/file.db` or `postgresql://user:password@host:5432/db`. A URL without a
+password may sit in the config as `output.db.url`, such as `sqlite:///out/catalog.db` (relative to the config);
+a URL with a password there is rejected, so passwords stay out of files you share. Postgres needs the optional
+driver: `uv tool install "pileorder[postgres]"`.
+
 Models: OpenAI (vision + structured outputs), or any OpenAI-compatible endpoint via `OPENAI_BASE_URL`.
 Default prices for common models are packaged with a date; set `model.price` in the config if yours is missing
-or prices changed. They are a dated snapshot for estimates only — check the provider's pricing page before
+or prices changed. They are a dated snapshot for estimates only: check the provider's pricing page before
 quoting costs. pileorder is an independent project, not affiliated with or endorsed by OpenAI.
 
 ## Reliability and scale
@@ -100,7 +154,7 @@ quoting costs. pileorder is an independent project, not affiliated with or endor
 ## Quick start
 
 Try the demo (needs an OpenAI API key, or any OpenAI-compatible endpoint via `OPENAI_BASE_URL`; the whole demo
-costs well under one cent):
+costs well under one cent).
 
 Install the command-line tool (`pipx install pileorder` works too):
 
@@ -113,7 +167,7 @@ Then run the demo from a clone of this repository:
 ```bash
 git clone https://github.com/01egP/pileorder.git
 cd pileorder/examples/clothing
-export OPENAI_API_KEY=...              # or put it in a .env file next to job.yaml
+export OPENAI_API_KEY=...              # or a .env next to job.yaml or at the repository root
 pileorder scan   -c job.yaml
 pileorder sample -c job.yaml --n 20    # read out/report.md
 pileorder run    -c job.yaml
@@ -122,6 +176,8 @@ python score.py                        # compare with the dataset's labels
 ```
 
 No key yet? `pileorder sample -c job.yaml --n 20 --dry-run` shows the requests' estimated tokens and cost.
+
+`examples/products/` runs the same way and also writes its rows to a SQLite file, `out/products.db`.
 
 For your own photos, a minimal `job.yaml`:
 
@@ -142,18 +198,21 @@ fields:
 
 ## Not included yet
 
-Run `pileorder not-included` for the current list (PDFs, spreadsheet rows, several photos per unit, a review
-sheet, a database writer, an HTML report, Batch API mode).
+An HTML report with thumbnails, a `pileorder init` scaffold, Batch API mode (cheaper, results within 24 hours),
+an accuracy check against a gold file and an Anthropic provider. `pileorder not-included` keeps the current list.
 
 ## Development
 
-Requires [uv](https://docs.astral.sh/uv/).
+Requires [uv](https://docs.astral.sh/uv/). The Postgres tests need a database; the others run without one.
 
 ```bash
 uv sync
 uv run pytest            # fast tests, no API key
 uv run pytest -m slow    # scale test, about a minute and a half
 ```
+
+For the Postgres tests, set the `PILEORDER_PG_*` variables in `.env` (names in `.env.example`), start the
+container with `docker compose up -d` and point `PILEORDER_TEST_PG_URL` at it. Without it those tests are skipped.
 
 ## License
 

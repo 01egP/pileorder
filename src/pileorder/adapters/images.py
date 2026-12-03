@@ -1,4 +1,4 @@
-"""Images adapter: one image file = one unit."""
+"""Images adapter: one image file = one unit, or several photos of one item grouped into a unit."""
 
 from __future__ import annotations
 
@@ -10,71 +10,143 @@ from pathlib import Path
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from pileorder.adapters._files import check_file, input_files, rel_path
 from pileorder.errors import ConfigError, UnreadableInput
-from pileorder.models import ImagePart, InputSpec, JobSpec, ScanEntry, SkippedEntry, Unit, UnitPayload
+from pileorder.models import (
+    DroppedFile,
+    GroupBy,
+    ImagePart,
+    InputSpec,
+    JobSpec,
+    ScanEntry,
+    SkippedEntry,
+    Unit,
+    UnitPayload,
+)
 
 JPEG_QUALITY = 85
 
 
 class ImagesAdapter:
+    """One image file = one unit, or (with `group_by`) one unit per folder / per regex key.
+
+    A group's members are ordered by path; `max_images_per_unit` keeps the first N. Members that are too
+    large, empty or over the limit are left out of the unit and reported; a group with no member left is skipped.
+    """
+
     kind = "image"
 
     def scan(self, spec: InputSpec) -> Iterator[ScanEntry | SkippedEntry]:
         root = spec.path
         if not root.is_dir():
             raise ConfigError(f"input.path is not a folder: {root}")
-        extensions = {f".{e}" for e in spec.extensions}
-        limit_mb = round(spec.max_file_bytes / (1024 * 1024), 3)
-        for path in _walk(root):
-            if path.suffix.lower() not in extensions:
-                continue
-            unit_id = path.relative_to(root).as_posix()
-            try:
-                st = path.stat()
-            except OSError as e:
-                yield SkippedEntry(unit_id, path, self.kind, f"cannot read file: {e.strerror}")
-                continue
-            if st.st_size > spec.max_file_bytes:
-                yield SkippedEntry(unit_id, path, self.kind, f"larger than {limit_mb:g} MB")
-                continue
-            if st.st_size == 0:
-                yield SkippedEntry(unit_id, path, self.kind, "empty file")
-                continue
-            yield ScanEntry(unit_id, path, self.kind, st.st_size, st.st_mtime_ns)
+        files = input_files(root, spec)
+        if spec.group_by is GroupBy.NONE:
+            for path in files:
+                yield self._single(path, root, spec)
+        elif spec.group_by is GroupBy.FOLDER:
+            yield from self._by_folder(files, root, spec)
+        else:
+            yield from self._by_regex(files, root, spec)
 
     def fingerprint(self, entry: ScanEntry) -> str:
-        try:
-            data = entry.source.read_bytes()
-        except OSError as e:
-            raise UnreadableInput(f"cannot read file: {e.strerror}") from e
-        try:
-            with Image.open(io.BytesIO(data)) as img:
-                img.verify()
-        except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as e:
-            raise UnreadableInput("not a readable image") from e
-        return hashlib.sha256(data).hexdigest()
+        """One file: its sha256. A group: sha256 of the members' sorted hashes (a one-photo group = that photo)."""
+        hashes = [_file_hash(src, grouped=len(entry.sources) > 1) for src in entry.sources]
+        if len(hashes) == 1:
+            return hashes[0]
+        return hashlib.sha256("\n".join(sorted(hashes)).encode("ascii")).hexdigest()
 
     def load(self, unit: Unit, spec: JobSpec) -> UnitPayload:
-        parts = tuple(_encode(src, spec.model.image_max_side) for src in unit.sources)
+        parts = tuple(encode_image(src, spec.model.image_max_side) for src in unit.sources)
         return UnitPayload(unit.id, parts)
 
+    # --- scan helpers -----------------------------------------------------------------------------------
 
-def _walk(root: Path) -> Iterator[Path]:
-    """Depth-first, sorted by name, hidden files and folders skipped — stable order across runs."""
+    def _single(self, path: Path, root: Path, spec: InputSpec) -> ScanEntry | SkippedEntry:
+        unit_id = rel_path(path, root)
+        st, reason = check_file(path, spec)
+        if st is None:
+            return SkippedEntry(unit_id, (path,), self.kind, reason)
+        return ScanEntry(unit_id, (path,), self.kind, st.st_size, st.st_mtime_ns)
+
+    def _by_folder(self, files: Iterator[Path], root: Path, spec: InputSpec) -> Iterator[ScanEntry | SkippedEntry]:
+        """Files arrive folder by folder (`_image_files` lists a folder's files before its subfolders)."""
+        folder: Path | None = None
+        members: list[Path] = []
+        for path in files:
+            if path.parent == root:
+                yield SkippedEntry(rel_path(path, root), (path,), self.kind, "not in a subfolder (group_by: folder)")
+                continue
+            if path.parent != folder:
+                if members:
+                    yield self._group(rel_path(folder, root), members, spec)  # type: ignore[arg-type]
+                folder, members = path.parent, []
+            members.append(path)
+        if members:
+            yield self._group(rel_path(folder, root), members, spec)  # type: ignore[arg-type]
+
+    def _by_regex(self, files: Iterator[Path], root: Path, spec: InputSpec) -> Iterator[ScanEntry | SkippedEntry]:
+        """Groups can span folders, so the paths of matching files are held until the walk ends."""
+        assert spec.group_regex is not None
+        groups: dict[str, list[Path]] = {}
+        for path in files:
+            m = spec.group_regex.search(path.name)
+            key = m.group("key") if m else None
+            if not key:
+                yield SkippedEntry(rel_path(path, root), (path,), self.kind, "file name does not match group_regex")
+                continue
+            groups.setdefault(key, []).append(path)
+        for key in sorted(groups):
+            yield self._group(key, sorted(groups.pop(key), key=lambda p: rel_path(p, root)), spec)
+
+    def _group(self, unit_id: str, paths: list[Path], spec: InputSpec) -> ScanEntry | SkippedEntry:
+        kept: list[tuple[Path, os.stat_result]] = []
+        dropped: list[DroppedFile] = []
+        limit = spec.max_images_per_unit
+        for path in paths:
+            st, reason = check_file(path, spec)
+            if st is None:
+                dropped.append(DroppedFile(path, reason))
+            elif limit is not None and len(kept) >= limit:
+                dropped.append(DroppedFile(path, f"over max_images_per_unit ({limit})"))
+            else:
+                kept.append((path, st))
+        if not kept:
+            return SkippedEntry(unit_id, tuple(paths), self.kind, "no usable photo in the group")
+        return ScanEntry(
+            unit_id,
+            tuple(p for p, _ in kept),
+            self.kind,
+            size=sum(st.st_size for _, st in kept),
+            mtime_ns=_stamp(kept),
+            dropped=tuple(dropped),
+        )
+
+
+def _stamp(members: list[tuple[Path, os.stat_result]]) -> int:
+    """A signed 64-bit stamp of every member's name, size and mtime: the group's scan-cache key."""
+    digest = hashlib.blake2b(digest_size=8)
+    for path, st in members:
+        digest.update(f"{path}\0{st.st_size}\0{st.st_mtime_ns}\n".encode("utf-8", "surrogateescape"))
+    return int.from_bytes(digest.digest(), "big", signed=True)
+
+
+def _file_hash(path: Path, *, grouped: bool) -> str:
+    """sha256 of a readable image. In a group the reason names the file, so the user can find it."""
+    where = f"{path.name}: " if grouped else ""
     try:
-        entries = sorted(os.scandir(root), key=lambda e: e.name)
-    except OSError:
-        return
-    for entry in entries:
-        if entry.name.startswith("."):
-            continue
-        if entry.is_dir(follow_symlinks=False):
-            yield from _walk(Path(entry.path))
-        elif entry.is_file():
-            yield Path(entry.path)
+        data = path.read_bytes()
+    except OSError as e:
+        raise UnreadableInput(f"{where}cannot read file: {e.strerror}") from e
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            img.verify()
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as e:
+        raise UnreadableInput(f"{where}not a readable image") from e
+    return hashlib.sha256(data).hexdigest()
 
 
-def _encode(path: Path, max_side: int) -> ImagePart:
+def encode_image(path: Path, max_side: int) -> ImagePart:
     """Resize to fit `max_side`, flatten transparency on white, re-encode as JPEG."""
     try:
         with Image.open(path) as img:

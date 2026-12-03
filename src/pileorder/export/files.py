@@ -22,7 +22,7 @@ LIST_SEPARATOR = "; "
 
 
 @contextmanager
-def _atomic(path: Path, newline: str | None = None) -> Iterator[IO[str]]:
+def atomic_write(path: Path, newline: str | None = None) -> Iterator[IO[str]]:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp")
     try:
@@ -33,13 +33,13 @@ def _atomic(path: Path, newline: str | None = None) -> Iterator[IO[str]]:
         tmp.unlink(missing_ok=True)
 
 
-def _cell(value: Any) -> str:
+def cell(value: Any) -> str:
     if value is None:
         return ""
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, list):
-        return LIST_SEPARATOR.join(_cell(v) for v in value)
+        return LIST_SEPARATOR.join(cell(v) for v in value)
     return str(value)
 
 
@@ -50,11 +50,11 @@ class CsvExporter:
 
     def export(self, store: ManifestStore, spec: JobSpec) -> Path:
         path = spec.output.dir / "results.csv"
-        with _atomic(path, newline="") as fh:
+        with atomic_write(path, newline="") as fh:
             writer = csv.writer(fh)
             writer.writerow(columns(spec))
             for r in export_rows(store, spec):
-                writer.writerow(_cell(v) for v in r.values())
+                writer.writerow(cell(v) for v in r.values())
         return path
 
 
@@ -65,7 +65,7 @@ class JsonExporter:
 
     def export(self, store: ManifestStore, spec: JobSpec) -> Path:
         path = spec.output.dir / "results.json"
-        with _atomic(path) as fh:
+        with atomic_write(path) as fh:
             fh.write("[")
             for n, r in enumerate(export_rows(store, spec)):
                 fh.write(",\n  " if n else "\n  ")
@@ -79,7 +79,7 @@ class JsonLinesExporter:
 
     def export(self, store: ManifestStore, spec: JobSpec) -> Path:
         path = spec.output.dir / "results.jsonl"
-        with _atomic(path) as fh:
+        with atomic_write(path) as fh:
             for r in export_rows(store, spec):
                 fh.write(json.dumps(r, ensure_ascii=False) + "\n")
         return path

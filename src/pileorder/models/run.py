@@ -1,4 +1,4 @@
-"""Plans, run totals and scan reports — plain data that can print itself."""
+"""Plans, run totals and scan reports: plain data that can print itself."""
 
 from __future__ import annotations
 
@@ -36,15 +36,27 @@ class ScanReport:
     missing: int = 0
     duplicates: int = 0
     skipped_reasons: Mapping[str, int] = field(default_factory=dict)
+    files: int = 0  # files inside the units found (more than `total` when photos are grouped)
+    dropped_files: Mapping[str, int] = field(default_factory=dict)  # reason -> files left out of their unit
+    dropped_examples: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # reason -> a few "unit: file"
+    notes: tuple[str, ...] = ()  # adapter-specific lines (e.g. PDF documents split into several units)
 
     def summary(self) -> str:
+        found = f"Found {self.total} units"
+        if self.files > self.total:
+            found += f" ({self.files} files)"
         lines = [
-            f"Found {self.total} units: {self.new} new, {self.changed} changed, {self.unchanged} unchanged.",
+            f"{found}: {self.new} new, {self.changed} changed, {self.unchanged} unchanged.",
             f"Skipped: {self.skipped}. Gone since last scan: {self.missing}. Duplicates (processed once): "
             f"{self.duplicates}.",
         ]
         for reason, count in sorted(self.skipped_reasons.items()):
-            lines.append(f"  skipped — {reason}: {count}")
+            lines.append(f"  skipped, {reason}: {count}")
+        for reason, count in sorted(self.dropped_files.items()):
+            examples = ", ".join(self.dropped_examples.get(reason, ()))
+            more = ", …" if count > len(self.dropped_examples.get(reason, ())) else ""
+            lines.append(f"  files left out of their unit, {reason}: {count} (e.g. {examples}{more})")
+        lines.extend(self.notes)
         return "\n".join(lines)
 
 
@@ -117,3 +129,4 @@ class ReportData:
     chunk_size: int = 0
     concurrency: int = 0
     config_text: str = ""
+    files_per_unit: tuple[float, int] | None = None  # (average, max) when photos are grouped into units

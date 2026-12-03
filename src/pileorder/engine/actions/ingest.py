@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
+from pileorder.engine.paths import path_values
 from pileorder.engine.validation import validate_item
 from pileorder.interfaces import FieldCheck
 from pileorder.models import CheckFailure, ChunkContext, UnitResult, Usage
@@ -45,6 +46,19 @@ class ValidateSchema:
             if reason:
                 ctx.invalid[unit_id] = reason
                 del ctx.matched[unit_id]
+
+
+class FillPathFields:
+    """Fields taken from the unit's path, filled locally after validation and checked like any other field."""
+
+    name = "path_fields"
+
+    async def run(self, ctx: ChunkContext) -> None:
+        if not ctx.spec.path_fields or not ctx.matched:
+            return
+        units = {u.id: u for u in ctx.units}
+        for unit_id, item in list(ctx.matched.items()):
+            ctx.matched[unit_id] = {**item, **path_values(units[unit_id], ctx.spec)}
 
 
 class RunChecks:

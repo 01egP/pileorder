@@ -1,4 +1,4 @@
-"""Scale: 10⁵ units with the fake provider — time linear in N, memory per unit small and bounded.
+"""Scale: 10⁵ units with the fake provider: time linear in N, memory per unit small and bounded.
 
 Slow (about a minute), so not part of the default run: `uv run pytest -m slow`.
 A synthetic adapter stands in for the images one, so the test measures the engine and the manifest, not
@@ -65,7 +65,7 @@ class SyntheticAdapter:
 
     def scan(self, spec: InputSpec) -> Iterator[ScanEntry]:
         for i in range(self.n):
-            yield ScanEntry(f"photos/{i:06}.jpg", spec.path / f"{i:06}.jpg", self.kind, 1_000, 1)
+            yield ScanEntry(f"photos/{i:06}.jpg", (spec.path / f"{i:06}.jpg",), self.kind, 1_000, 1)
 
     def fingerprint(self, entry: ScanEntry) -> str:
         n = int(entry.id[7:13])

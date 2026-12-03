@@ -13,15 +13,25 @@ from pileorder.models import InputSpec, ScanEntry, ScanReport, SkippedEntry, Uni
 _SKIPPED = UnitStatus.SKIPPED.value
 
 
+MAX_DROPPED_EXAMPLES = 3  # file paths shown per reason in the scan output
+
+
 class Scanner:
-    def __init__(self, adapter: InputAdapter, store: ManifestStore) -> None:
+    """`link_duplicates=False` when results depend on the path (`path_hint`, `path_fields`): two copies of a
+    photo in different folders must each get their own answer, so equal content is not processed once."""
+
+    def __init__(self, adapter: InputAdapter, store: ManifestStore, *, link_duplicates: bool = True) -> None:
         self.adapter = adapter
         self.store = store
+        self.link_duplicates = link_duplicates
 
     def scan(self, spec: InputSpec) -> ScanReport:
         known = self.store.known_items()
         seen: set[str] = set()
         reasons: Counter[str] = Counter()
+        dropped: Counter[str] = Counter()
+        dropped_examples: dict[str, list[str]] = {}
+        photos = 0
         new = changed = unchanged = skipped = 0
 
         with self.store.scan_writer() as writer:
@@ -29,25 +39,33 @@ class Scanner:
                 seen.add(entry.id)
                 prev = known.get(entry.id)
                 if isinstance(entry, SkippedEntry):
-                    writer.skipped(ScanRow(entry.id, (entry.source,), entry.kind, skipped_reason=entry.reason))
+                    writer.skipped(ScanRow(entry.id, entry.sources, entry.kind, skipped_reason=entry.reason))
                     reasons[entry.reason] += 1
                     skipped += 1
                     continue
 
+                for d in entry.dropped:
+                    dropped[d.reason] += 1
+                    examples = dropped_examples.setdefault(d.reason, [])
+                    if len(examples) < MAX_DROPPED_EXAMPLES:
+                        examples.append(f"{entry.id}: {d.source.name}")
+
                 if _cache_hit(prev, entry):
                     unchanged += 1
+                    photos += len(entry.sources)
                     continue
 
                 try:
                     content_hash = self.adapter.fingerprint(entry)
                 except UnreadableInput as e:
-                    row = ScanRow(entry.id, (entry.source,), entry.kind, entry.size, entry.mtime_ns)
+                    row = ScanRow(entry.id, entry.sources, entry.kind, entry.size, entry.mtime_ns)
                     writer.skipped(replace(row, skipped_reason=e.reason))
                     reasons[e.reason] += 1
                     skipped += 1
                     continue
 
-                row = ScanRow(entry.id, (entry.source,), entry.kind, entry.size, entry.mtime_ns, content_hash)
+                photos += len(entry.sources)
+                row = ScanRow(entry.id, entry.sources, entry.kind, entry.size, entry.mtime_ns, content_hash)
                 if prev is None:
                     new += 1
                     writer.fresh(row)
@@ -64,7 +82,7 @@ class Scanner:
                 if unit_id not in seen and not (item.status == _SKIPPED and item.error == MISSING_REASON)
             ]
             writer.missing(missing)
-            duplicates = writer.link_duplicates()
+            duplicates = writer.link_duplicates(enabled=self.link_duplicates)
 
         return ScanReport(
             total=new + changed + unchanged,
@@ -75,6 +93,9 @@ class Scanner:
             missing=len(missing),
             duplicates=duplicates,
             skipped_reasons=dict(reasons),
+            files=photos,
+            dropped_files=dict(dropped),
+            dropped_examples={k: tuple(v) for k, v in dropped_examples.items()},
         )
 
 

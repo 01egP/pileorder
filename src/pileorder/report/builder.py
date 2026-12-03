@@ -7,7 +7,7 @@ from decimal import Decimal
 
 from pileorder.export.rows import row
 from pileorder.manifest import ManifestStore
-from pileorder.models import JobSpec, ReportData, RunMode, RunResult
+from pileorder.models import GroupBy, JobSpec, ReportData, RunMode, RunResult
 from pileorder.report.cost import CostEstimator
 
 MAX_TABLE_ROWS = 100
@@ -20,7 +20,7 @@ class ReportBuilder:
         self.costs = CostEstimator(spec.model.price)
 
     def build(self, result: RunResult, *, prefix_tokens: int = 0) -> ReportData:
-        """`prefix_tokens` — estimated tokens of the shared system prompt + schema sent with every request."""
+        """`prefix_tokens`: estimated tokens of the shared system prompt + schema sent with every request."""
         rows = []
         review_by_field: Counter[str] = Counter()
         failed_reasons: Counter[str] = Counter()
@@ -62,7 +62,13 @@ class ReportBuilder:
             chunk_size=self.spec.batching.chunk_size,
             concurrency=self.spec.batching.concurrency,
             config_text=_read(self.spec),
+            files_per_unit=self._files_per_unit(),
         )
+
+    def _files_per_unit(self) -> tuple[float, int] | None:
+        if self.spec.input.group_by is GroupBy.NONE:
+            return None
+        return self.store.files_per_unit(run_mode=RunMode.SAMPLE.value)
 
 
 def _read(spec: JobSpec) -> str:
