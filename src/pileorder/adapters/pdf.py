@@ -1,13 +1,13 @@
 """PDF adapter: one document = one unit; documents over 10 pages are split into 10-page units.
 
-A split unit's id carries its page range — `invoices/a.pdf#p11-20` (ADR-011): the range lives in the id, so
+A split unit's id carries its page range, `invoices/a.pdf#p11-20` (ADR-011): the range lives in the id, so
 `Unit`, the manifest and the planner stay as they are. A document of up to 10 pages keeps the plain path as id.
 
 What goes to the model, page by page (`pdf.mode`):
-- `auto` — the page's text when it has a text layer (at least `min_text_chars` non-space characters),
+- `auto`: the page's text when it has a text layer (at least `min_text_chars` non-space characters),
   otherwise the page rendered as an image (a scan);
-- `text` — text only, never images; `image` — every page as an image (layout matters: tables, forms).
-Each page starts with a "Page N:" line (N — the page number in the document); text pages in a row go as one part. Text above `max_text_chars` per
+- `text`: text only, never images; `image`: every page as an image (layout matters: tables, forms).
+Each page starts with a "Page N:" line (N is the page number in the document); text pages in a row go as one part. Text above `max_text_chars` per
 unit is cut, with a note to the model.
 
 PDFium is not thread-safe, and `load` runs in worker threads: every call into it holds one process-wide lock.
@@ -158,7 +158,7 @@ def _pages(doc: pdfium.PdfDocument, first: int, last: int, pdf: PdfSpec, max_sid
 
     Pages in a row that go as text are joined into one text part ("Page 1:\n…\n\nPage 2:\n…"), and the
     "Page N:" line of an image page ends the text before it: the model reads one document text between images.
-    (Token cost is the same as one part per page — measured on a live run, 2026-12-02.)
+    (Token cost is the same as one part per page; measured on a live run, 2026-12-02.)
     """
     parts: list[Part] = []
     lines: list[str] = []  # text since the last image

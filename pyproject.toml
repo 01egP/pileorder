@@ -28,6 +28,9 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Image Recognition",
 ]
 
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.2"]
+
 [project.urls]
 Homepage = "https://github.com/01egP/pileorder"
 Source = "https://github.com/01egP/pileorder"
@@ -38,7 +41,7 @@ Architecture = "https://github.com/01egP/pileorder/blob/main/docs/ARCHITECTURE.m
 pileorder = "pileorder.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "psycopg[binary]>=3.2"]
 
 [build-system]
 requires = ["hatchling>=1.26"]

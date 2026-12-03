@@ -1,4 +1,4 @@
-"""Scale: 10⁵ units with the fake provider — time linear in N, memory per unit small and bounded.
+"""Scale: 10⁵ units with the fake provider: time linear in N, memory per unit small and bounded.
 
 Slow (about a minute), so not part of the default run: `uv run pytest -m slow`.
 A synthetic adapter stands in for the images one, so the test measures the engine and the manifest, not

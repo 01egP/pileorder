@@ -21,7 +21,7 @@ class ScanEntry:
 
     One file: its size and mtime. A group of files (`group_by`): the total size and a stamp of every member's
     name, size and mtime, so adding, removing or touching any photo of the group counts as a change.
-    `dropped` — member files left out of the unit, with the reason (shown in the scan output).
+    `dropped`: member files left out of the unit, with the reason (shown in the scan output).
     """
 
     id: str
@@ -75,7 +75,7 @@ Part = TextPart | ImagePart
 
 @dataclass(frozen=True)
 class UnitPayload:
-    """What goes to the model for one unit — provider-agnostic."""
+    """What goes to the model for one unit, provider-agnostic."""
 
     unit_id: str
     parts: tuple[Part, ...]

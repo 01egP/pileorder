@@ -1,12 +1,12 @@
 # Demo job: header fields from invoices and receipts in PDF.
-# 10 synthetic documents (made by make_invoices.py — every name and number is made up); labels.csv holds the
+# 10 synthetic documents (made by make_invoices.py; every name and number is made up); labels.csv holds the
 # true values. Typed pages go to the model as text, scanned pages as images; the 14-page document is split
-# into two units (pages 1–10 and 11–14).
+# into two units (pages 1-10 and 11-14).
 job: invoice-fields
 input:
   adapter: pdf
   path: ./docs
-  path_hint: relative_path     # scans/, mixed/, long/ — a hint only
+  path_hint: relative_path     # scans/, mixed/, long/: a hint only
   pdf:
     mode: auto                 # per page: text layer → text, scan → image
 model:

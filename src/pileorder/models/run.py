@@ -1,4 +1,4 @@
-"""Plans, run totals and scan reports — plain data that can print itself."""
+"""Plans, run totals and scan reports: plain data that can print itself."""
 
 from __future__ import annotations
 
@@ -51,11 +51,11 @@ class ScanReport:
             f"{self.duplicates}.",
         ]
         for reason, count in sorted(self.skipped_reasons.items()):
-            lines.append(f"  skipped — {reason}: {count}")
+            lines.append(f"  skipped, {reason}: {count}")
         for reason, count in sorted(self.dropped_files.items()):
             examples = ", ".join(self.dropped_examples.get(reason, ()))
             more = ", …" if count > len(self.dropped_examples.get(reason, ())) else ""
-            lines.append(f"  files left out of their unit — {reason}: {count} (e.g. {examples}{more})")
+            lines.append(f"  files left out of their unit, {reason}: {count} (e.g. {examples}{more})")
         lines.extend(self.notes)
         return "\n".join(lines)
 

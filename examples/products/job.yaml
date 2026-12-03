@@ -1,9 +1,10 @@
-# Demo job: catalog fields from a seller's spreadsheet — one row per listing.
+# Demo job: catalog fields from a seller's spreadsheet, one row per listing.
 # products.csv is synthetic (every listing is made up); 16 rows link a photo from ../clothing/photos (CC0, see
 # ../clothing/SOURCE.md), 12 rows are text only. labels.csv holds the true values.
 # Three rows show what goes to review: a repeated SKU (skipped at scan), a broken image link (failed, with the
 # reason) and an item that is not in the store's categories (Other → review.csv). `condition` is optional:
 # when the seller does not say, it stays empty instead of filling review.csv. Score with `python score.py`.
+# Export also upserts the finished rows into out/products.db (table `products`); export again and rows update.
 job: product-rows
 input:
   adapter: csv
@@ -46,5 +47,8 @@ fields:
 batching:
   chunk_size: 6
 output:
-  formats: [csv, json, review]
+  formats: [csv, json, review, db]
   dir: ./out
+  db:
+    table: products
+    url: sqlite:///out/products.db   # relative to this file; for Postgres drop `url` and set PILEORDER_DB_URL in .env

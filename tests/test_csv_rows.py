@@ -1,4 +1,4 @@
-"""M2: spreadsheet rows as units — id column, text columns, image URLs (download, cache, failures)."""
+"""M2: spreadsheet rows as units: id column, text columns, image URLs (download, cache, failures)."""
 
 from __future__ import annotations
 
@@ -133,7 +133,7 @@ def test_bom_semicolons_and_another_encoding(job_dir, make_pipeline):
 def test_wrong_encoding_is_a_config_error_with_a_hint(job_dir, make_pipeline):
     write_csv(job_dir, "sku,name,description\nБ1,Шапка,\n", encoding="cp1251")
     p = make_pipeline()
-    with pytest.raises(ConfigError, match=r"line 2: not valid utf-8 text — set input.csv.encoding"):
+    with pytest.raises(ConfigError, match=r"line 2: not valid utf-8 text; set input.csv.encoding"):
         p.scan()
 
 

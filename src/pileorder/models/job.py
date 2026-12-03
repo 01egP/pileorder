@@ -25,7 +25,7 @@ class FieldType(str, Enum):
 class EnumSpec:
     """Allowed values of an enum field.
 
-    `in_schema` — a short list goes into the response schema (plus `escape_value`, so the model can say
+    `in_schema`: a short list goes into the response schema (plus `escape_value`, so the model can say
     "none of these"); a long list is sent as a plain string field and checked locally.
     `lookup` maps the casefolded value to its canonical spelling (O(1) check).
     """
@@ -123,7 +123,7 @@ class ModelSpec:
     image_max_side: int
     temperature: float | None = None  # None: not sent, the model's default applies
     reasoning_effort: str | None = None  # None: not sent, the model's default applies
-    price: Price | None = None  # None: unknown model and no price in the config — cost is not shown
+    price: Price | None = None  # None: unknown model and no price in the config, cost is not shown
 
 
 @dataclass(frozen=True)
@@ -135,9 +135,24 @@ class BatchingSpec:
 
 
 @dataclass(frozen=True)
+class DbSpec:
+    """The database target. `url` is a literal URL from the config (never with a password); otherwise the URL
+    is read from the environment variable `url_env` at export time, after `.env` is loaded."""
+
+    table: str
+    url: str | None = None
+    url_env: str = "PILEORDER_DB_URL"
+    columns: Mapping[str, str] = field(default_factory=dict)  # export column -> table column, empty: same names
+    create_table: bool = True
+    batch_size: int = 500
+    max_attempts: int = 3
+
+
+@dataclass(frozen=True)
 class OutputSpec:
     formats: tuple[str, ...]
     dir: Path
+    db: DbSpec | None = None
 
 
 @dataclass(frozen=True)

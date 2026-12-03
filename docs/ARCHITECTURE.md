@@ -1,28 +1,29 @@
-# pileorder — architecture
+# pileorder: architecture
 
 How the tool is shaped: layers, sockets, stages and where planned features plug in. Milestones: M1 is the
-first public version (images → CSV / JSON); later milestones add PDFs, spreadsheet rows, a review sheet,
-a database writer and a Batch API mode.
+first public version (images → CSV / JSON); M2 adds grouped photos, PDFs, spreadsheet rows, a review sheet
+and a database writer; later milestones add client hand-off (M3) and a Batch API mode (M4).
 
-> **Status (M1 built, M2 in progress).** This document describes the whole design; later milestones are not
-> built yet.
+> **Status (M1 and M2 built, version 0.2).** This document describes the whole design; what later milestones
+> add is marked with the milestone.
 >
 > - **Built (M1):** core types (`models/`, `interfaces.py`, `errors.py`), plug registries with planned stubs
 >   (`plugins.py`), config compiler, response schema and price resolution (`job/`), SQLite manifest
->   (`manifest/`), images adapter, `Scanner`; the run engine — `RunPlanner`, `Orchestrator`, `ChunkWorker` with
+>   (`manifest/`), images adapter, `Scanner`; the run engine: `RunPlanner`, `Orchestrator`, `ChunkWorker` with
 >   its seven actions, `RetryPolicy` with shrinking retry rounds; providers `openai`, `dry-run`, `fake`; field
 >   checks (`checks/`); CSV / JSON / JSONL export (`export/`); markdown sample report with measured cost and
 >   projection (`report/`); `Pipeline` facade; CLI `scan`, `sample`, `run`, `status`, `export`, `not-included`;
 >   the demo on a public dataset (`examples/clothing/`) and the 10⁵-unit scale test (`tests/test_scale.py`,
 >   `pytest -m slow`).
-> - **Built (M2 so far):** grouped units (`group_by: folder / regex`, `max_images_per_unit`), the path as a hint
+> - **Built (M2):** grouped units (`group_by: folder / regex`, `max_images_per_unit`), the path as a hint
 >   (`path_hint`) and fields taken from the path (`path_fields`); PDF documents (`adapters/pdf.py`, 10-page split);
->   spreadsheet rows with image links (`adapters/csv_rows.py`); the review sheet (`export/review.py`).
+>   spreadsheet rows with image links (`adapters/csv_rows.py`); the review sheet (`export/review.py`); the
+>   database writer for SQLite and Postgres (`export/db.py`).
 > - **Planned for later milestones:** run `pileorder not-included`.
 
 ## 0. Idea: frame first, clay second, face last
 
-M1 builds the **whole frame** of the tool — every layer, every socket, every stage of the pipeline — but fills
+M1 builds the **whole frame** of the tool (every layer, every socket, every stage of the pipeline) but fills
 only what a small first job needs. Every future feature already has a **named place** in the frame (a registered
 plug that says "planned for M2"), so adding it later means filling a slot, not reshaping the body.
 
@@ -56,8 +57,8 @@ plug that says "planned for M2"), so adding it later means filling a slot, not r
 
 ```mermaid
 graph TD
-    CLI[cli.py — Typer, thin] --> APP[Pipeline facade — composition root]
-    APP --> JOB[job/ — config compiler → JobSpec]
+    CLI[cli.py: Typer, thin] --> APP[Pipeline facade: composition root]
+    APP --> JOB[job/: config compiler → JobSpec]
     APP --> SCAN[Scanner]
     APP --> PLAN[RunPlanner]
     APP --> ORCH[Orchestrator]
@@ -65,7 +66,7 @@ graph TD
     APP --> REP[ReportBuilder → Renderer]
 
     SCAN -->|InputAdapter| ADP[adapters/: images · pdf · csv]
-    SCAN --> MAN[(ManifestStore — SQLite)]
+    SCAN --> MAN[(ManifestStore, SQLite)]
     PLAN --> MAN
     ORCH --> WRK[ChunkWorker: workflow of ChunkActions]
     WRK -->|ModelProvider| PRV[providers/: openai · dry-run · fake · anthropic* · batch*]
@@ -73,6 +74,7 @@ graph TD
     ORCH --> RETRY[RetryPolicy]
     ORCH --> MAN
     EXP --> MAN
+    EXP -->|db| DB[(SQLite / Postgres)]
     REP --> MAN
     REP --> COST[CostEstimator + PriceTable]
 ```
@@ -85,17 +87,17 @@ Layers (imports only go downward):
 | Interface | `cli` | facade only |
 | Composition | `app` | everything (wires plugs from registries) |
 | Engine | `engine/`, `manifest/`, `checks/`, `report/`, `export/` | `models/`, `interfaces` |
-| Plugs | `adapters/`, `providers/`, renderers, exporters | `models/`, `interfaces`, their own libs (openai, pypdfium2…) |
+| Plugs | `adapters/`, `providers/`, renderers, exporters | `models/`, `interfaces`, their own libs (openai, pypdfium2, psycopg…) |
 | Core types | `models/`, `interfaces.py`, `errors.py` | nothing |
 
-## 3. Domain model (`models/` — plain frozen dataclasses)
+## 3. Domain model (`models/`, plain frozen dataclasses)
 
 | Object | What it is |
 |---|---|
 | `JobSpec` | compiled job: `InputSpec`, `ModelSpec`, `BatchingSpec`, `FieldSpec[]`, `OutputSpec`, `instructions`, `examples`, built `response_schema`, `semantic_hash` |
 | `FieldSpec` | name, type, required, limits (`max_words`, `max_items`, regex), `EnumSpec` (values, `escape_value`, `in_schema: bool`) |
-| `Unit` | one thing → one result row: `id`, `sources` (one file, or several for a grouped unit — M2), `kind`, `content_hash`, `duplicate_of` |
-| `UnitPayload` | what goes to the model for a unit: list of `Part`s (`TextPart`, `ImagePart(bytes, mime)`) — provider-agnostic; a grouped unit is several `ImagePart`s, a path hint is one more `TextPart` |
+| `Unit` | one thing → one result row: `id`, `sources` (one file, or several for a grouped unit, M2), `kind`, `content_hash`, `duplicate_of` |
+| `UnitPayload` | what goes to the model for a unit: list of `Part`s (`TextPart`, `ImagePart(bytes, mime)`), provider-agnostic; a grouped unit is several `ImagePart`s, a path hint is one more `TextPart` |
 | `ChunkRequest` | `chunk_id`, units with short ids `u1..uN`, payloads, static prefix (system prompt + schema) |
 | `ProviderResponse` | raw items, `Usage` (input/output tokens), refusal / finish reason, latency |
 | `UnitResult` | per unit: `values`, `check_failures[]`, `needs_review`, tokens share |
@@ -124,7 +126,7 @@ FieldCheck        name: str
                   check(field: FieldSpec, value) -> CheckFailure | None
 
 Exporter          format: str
-                  export(store: ManifestStore, spec: JobSpec) -> Path
+                  export(store: ManifestStore, spec: JobSpec) -> Path | str   # a file, or where the rows went
 
 ReportRenderer    format: str
                   render(data: ReportData, out_dir: Path) -> Path
@@ -137,23 +139,24 @@ ChunkAction       name: str
 
 ## 5. Components
 
-### `job/` — config compiler
-- `loader.py` — read YAML, resolve relative paths against the config file.
-- `raw_models.py` — Pydantic models mirroring the YAML (validation, friendly errors).
-- `compiler.py` — `JobCompiler.compile(raw) -> JobSpec`: load enum files, decide `EnumSpec.in_schema`
+### `job/`: config compiler
+- `loader.py`: read YAML, resolve relative paths against the config file.
+- `raw_models.py`: Pydantic models mirroring the YAML (validation, friendly errors).
+- `compiler.py`: `JobCompiler.compile(raw) -> JobSpec`: load enum files, decide `EnumSpec.in_schema`
   (short list → in schema with escape value; long list → string + local check), build the enum lookup
   (`dict` casefolded → canonical value), resolve prices, hash. The hash is taken over the **loaded enum
-  values**, not the `values_file` path — editing the list must trip the `run` guard.
-- `schema_builder.py` — `FieldSpec[]` → JSON Schema for strict structured output
+  values**, not the `values_file` path: editing the list must trip the `run` guard.
+- `schema_builder.py`: `FieldSpec[]` → JSON Schema for strict structured output
   (`{"items": [{"id", <fields>}]}`, all keys required, optional = nullable, `additionalProperties: false`).
-- Rejects planned keys with `NotYetAvailable("database export", "M2")` — the key is known, the feature isn't.
+- The raw models are strict: an unknown key is a config error. Planned plugs and commands are registered
+  stubs that raise `NotYetAvailable(feature, milestone)` (§8).
 
 ### `adapters/`
-- `images.py` (M1) — recursive scan, extensions, size guard, hash; `load()` resizes to `image_max_side`.
+- `images.py` (M1): recursive scan, extensions, size guard, hash; `load()` resizes to `image_max_side`.
   `scan()` yields `size` and `mtime_ns` with each entry; the Scanner rehashes only entries whose
   `(size, mtime_ns)` differ from the manifest. `load()` is CPU-bound and is called via `asyncio.to_thread`.
-- `pdf.py` (M2, `pypdfium2` — Apache/BSD; not PyMuPDF, AGPL) — one document = one unit; a document over
-  10 pages is split into 10-page units whose id carries the range: `a.pdf#p11-20` (ADR-011 — the range lives in
+- `pdf.py` (M2, `pypdfium2`, Apache/BSD; not PyMuPDF, AGPL): one document = one unit; a document over
+  10 pages is split into 10-page units whose id carries the range: `a.pdf#p11-20` (ADR-011: the range lives in
   the id, so `Unit`, the manifest and the planner stay as they are; a document of up to 10 pages keeps the plain
   path). `content_hash` of a part = sha256 of the file hash plus the range, so the parts of one document are never
   duplicates of each other, while copies of a document still are, part by part. `scan()` opens each file to count
@@ -164,13 +167,13 @@ ChunkAction       name: str
   "Page N:" (numbered as in the whole document); text pages in a row go as one text part (one document text between
   images); text over `max_text_chars` per unit is cut with a note to the model. PDFium is not thread-safe and `load()` runs in worker threads: every PDFium call holds one module lock.
   The manifest counts one file per unit, so the planner's image cap cannot see page images: for `auto` / `image`
-  the compiler lowers `chunk_size` to `max_images_per_request // 10` (at least 1) — a rule in the compiler
+  the compiler lowers `chunk_size` to `max_images_per_request // 10` (at least 1): a rule in the compiler
   instead of an image count in the core.
-- `csv_rows.py` (M2) — one spreadsheet row = one unit; `input.path` is the CSV file, the id is the row's value in
+- `csv_rows.py` (M2): one spreadsheet row = one unit; `input.path` is the CSV file, the id is the row's value in
   `csv.id_column` (stripped). File-only options (`extensions`, `group_by`, `path_hint`, `path_fields`) are
   refused for it in the config. `scan()` streams the file once; each row's `content_hash` is sha256 of the columns
   sent, with their names (`text_columns` non-empty cells + the image URL), taken during that pass and carried on
-  the entry (`RowEntry(ScanEntry)` with `row_hash`; `fingerprint()` returns it) — the row is never read twice at
+  the entry (`RowEntry(ScanEntry)` with `row_hash`; `fingerprint()` returns it), so the row is never read twice at
   scan. `size` / `mtime_ns` of a row entry are the length of that material and a 64-bit stamp of its hash, so the
   Scanner's `(size, mtime_ns)` cache works per row: saving the file re-queues only the rows whose sent content
   changed (other columns, row order and line endings do not count). Empty id, a repeated id (the first row wins;
@@ -179,69 +182,69 @@ ChunkAction       name: str
   `load()` finds a row by **byte offset**: an index id → offset is built once per process (one pass, under a
   lock) and rebuilt when the file's size / mtime change; a binary line reader feeds `csv.reader`, which pulls
   exactly the lines a record needs, so quoted multi-line cells keep correct offsets (hence ASCII-compatible
-  encodings only — utf-8 with or without BOM, cp1251, latin-1…; utf-16 is refused). A row whose content no
+  encodings only: utf-8 with or without BOM, cp1251, latin-1…; utf-16 is refused). A row whose content no
   longer matches its `content_hash` fails with "scan again" rather than send other content under its id.
   Text goes as `column: value` lines (cut at `max_text_chars` with a note). The image is downloaded in `load()`
   (stdlib `urllib`; timeout 30 s, `max_file_mb` cap, 3 attempts on network errors and HTTP 408/425/429/5xx),
   verified with Pillow and kept in `<state_dir>/downloads/<sha256(url)>` (written under a temporary name and
   renamed): one fetch per URL per job; failures are not cached. A failed download raises `UnreadableInput`, so
   only that row fails, with the reason in the manifest (`cannot load: image URL: HTTP 404`); `run --retry-failed`
-  tries again. A dry run downloads too — the image size drives its token estimate.
+  tries again. A dry run downloads too: the image size drives its token estimate.
 - Grouping (M2) is built **inside** `images.py`: `scan()` yields one `ScanEntry` per unit with several
-  `sources` — `none` (one file = one unit), `folder` (a folder's own files; files at the root are skipped),
+  `sources`: `none` (one file = one unit), `folder` (a folder's own files; files at the root are skipped),
   `regex` (named group `key` on the file name, across folders; names that don't match are skipped; holds the
-  matching paths until the walk ends — the one scan mode whose memory grows with the pile). Members in
+  matching paths until the walk ends, the one scan mode whose memory grows with the pile). Members in
   stable path order, `max_images_per_unit` keeps the first N; oversized / empty / over-the-cap members are
   `dropped` and listed by `scan`. A group's scan-cache key is the total size plus a stamp of every member's
   name, size and mtime; `content_hash` = hash of the sorted member hashes (a one-photo group = that photo).
   The planned separate `UnitGrouper` socket was not needed: PDF pages are split, not grouped, and CSV rows
-  carry their own id — extract it if a second adapter ever groups files.
+  carry their own id. Extract it if a second adapter ever groups files.
 - Path settings (M2) live in the engine, not in an adapter (`engine/paths.py`), so every adapter gets them:
   a unit's path is its first file relative to `input.path`. `LoadPayloads` adds `TextPart("Path: …")` before
   the unit's content; the `FillPathFields` action fills `path_fields` after validation, before checks; the
   compiler leaves such fields out of the response schema and the prompt (`JobSpec.model_fields`). When either
   is on, results depend on the path, so the Scanner does not link duplicates (`JobSpec.uses_path`).
-- `_files.py` — the folder walk and size guards shared by `images` and `pdf`.
-- `registry.py` — `ADAPTERS.register("images", ImagesAdapter)`, `register("pdf", PdfAdapter)`, `register("csv", CsvRowsAdapter)`.
+- `_files.py`: the folder walk and size guards shared by `images` and `pdf`.
+- `registry.py`: `ADAPTERS.register("images", ImagesAdapter)`, `register("pdf", PdfAdapter)`, `register("csv", CsvRowsAdapter)`.
 
 ### `manifest/`
-- `ManifestStore` — open/create, `scan_writer()`, `select(status, mode, limit, seed)`, `commit_chunk(outcome)`
+- `ManifestStore`: open/create, `scan_writer()`, `select(status, mode, limit, seed)`, `commit_chunk(outcome)`
   in one transaction, `copy_to_duplicates`, `reset_sample`, `stats()`, `runs`.
 - `schema.sql` + a `schema_version` table (simple forward migrations; Batch mode will need columns).
   `items` also stores `size`, `mtime_ns` (scan cache). Indexes from day one: `status`, `content_hash`,
   `duplicate_of`, `run_id` (see §12).
-- `scan_writer()` writes scan rows in batches of 2,000 (`executemany`) inside one transaction — never one
+- `scan_writer()` writes scan rows in batches of 2,000 (`executemany`) inside one transaction: never one
   transaction per unit, and never every row held in memory until the end.
 - `copy_to_duplicates` joins through the primary key (`+c.status` keeps SQLite off the `status` index, which
-  would walk every done row after each chunk — O(N²) per run).
+  would walk every done row after each chunk, O(N²) per run).
 - `select(..., seed)` for sample: fetch candidate ids, then `random.Random(seed).sample` in Python
   (SQLite `random()` cannot be seeded).
-- `stats()` runs `COUNT … GROUP BY status` — called at start, end and by `status`, never per chunk.
+- `stats()` runs `COUNT … GROUP BY status`: called at start, end and by `status`, never per chunk.
 
 ### `engine/`
-- `Scanner` — adapter.scan → manifest upsert; reports new / unchanged / skipped / duplicates / split docs.
-- `RunPlanner` — picks units by mode (`sample` seeded random N, `full` pending [+ failed]), excludes
+- `Scanner`: adapter.scan → manifest upsert; reports new / unchanged / skipped / duplicates / split docs.
+- `RunPlanner`: picks units by mode (`sample` seeded random N, `full` pending [+ failed]), excludes
   duplicates, applies `--limit`, cuts into chunks of `chunk_size` → `RunPlan`. A chunk also respects
-  `max_images_per_request` (a grouped unit counts its photos; one bigger than the cap goes alone) — the cut is
+  `max_images_per_request` (a grouped unit counts its photos; one bigger than the cap goes alone); the cut is
   a single greedy O(N) pass.
-- `Orchestrator` (asyncio) — one `Semaphore(concurrency)` for the whole run; a **bounded** `asyncio.Queue`
+- `Orchestrator` (asyncio): one `Semaphore(concurrency)` for the whole run; a **bounded** `asyncio.Queue`
   of chunks consumed by a fixed set of `concurrency` consumer tasks (never one task per chunk created up
   front); each consumer runs a `ChunkWorker` for the chunk it took, so at most `concurrency` chunks have
   payloads in memory. After each: `store.commit_chunk(outcome)`, `RetryPolicy` decides what goes back
   to the queue; progress + running cost from **in-memory counters** seeded from `stats()` at start
   (no per-chunk `COUNT`); `Ctrl+C` = stop taking chunks, finish or drop in-flight, manifest consistent.
   Returns `RunResult`.
-- `ChunkWorker` — runs its workflow:
-  1. `LoadPayloads` — adapter.load per unit
-  2. `BuildRequest` — short ids, static prefix + per-request units
-  3. `CallModel` — provider.send (transport retries live in the provider / SDK)
-  4. `MatchItems` — map `u1..uN` back; missing, duplicated, unknown ids
-  5. `ValidateSchema` — per item, against `JobSpec.response_schema`
-  6. `RunChecks` — `FieldCheck`s → `check_failures`, `needs_review`
-  7. `SplitUsage` — tokens per unit
-  Steps 1–2 are "before the call", 4–7 "after the call" — Batch mode (M4) reuses both halves around
+- `ChunkWorker`: runs its workflow:
+  1. `LoadPayloads`: adapter.load per unit
+  2. `BuildRequest`: short ids, static prefix + per-request units
+  3. `CallModel`: provider.send (transport retries live in the provider / SDK)
+  4. `MatchItems`: map `u1..uN` back; missing, duplicated, unknown ids
+  5. `ValidateSchema`: per item, against `JobSpec.response_schema`
+  6. `RunChecks`: `FieldCheck`s → `check_failures`, `needs_review`
+  7. `SplitUsage`: tokens per unit
+  Steps 1-2 are "before the call", 4-7 "after the call"; Batch mode (M4) reuses both halves around
   submit / ingest.
-- `RetryPolicy` — `decide(outcome, attempts) -> requeue[unit_ids], give_up[unit_id → reason]`.
+- `RetryPolicy`: `decide(outcome, attempts) -> requeue[unit_ids], give_up[unit_id → reason]`.
   Requeues only missing / invalid units until `max_attempts`; units that cannot be loaded give up at once.
   Retries run in **rounds**: round 1 is the plan, each next round cuts the units to retry into requests of
   half the previous size (`chunk_size >> (round − 1)`, never below 1). A poison unit that breaks every request
@@ -251,7 +254,7 @@ ChunkAction       name: str
   a non-transient provider error (bad key, unknown model) → the run stops, units stay `pending`.
 
 ### `providers/`
-- `openai_chat.py` (M1) — `AsyncOpenAI` Chat Completions, strict `response_format` (JSON Schema), images inline
+- `openai_chat.py` (M1): `AsyncOpenAI` Chat Completions, strict `response_format` (JSON Schema), images inline
   as base64 data URLs, SDK retries honouring `retry-after` (5 by default). Refusal, empty / cut-off /
   unparseable content → `ProviderResponse` with the reason (never raises for one bad answer). SDK errors still
   failing after retries: bad key, no access, unknown model, no quota left → `ProviderError(transient=False)`
@@ -260,47 +263,58 @@ ChunkAction       name: str
   are sent only when the config sets them (reasoning models accept only their default temperature); both are
   part of `semantic_hash`. The key comes from `OPENAI_API_KEY`; `OPENAI_BASE_URL` (read by the SDK) points it at
   any OpenAI-compatible endpoint. `.env` files are read without overriding the environment, nearest first
-  (`env.env_files`): the config's folder and each parent up to the root of its git repository — so one `.env` at
-  the repository root serves every job in it — then the working directory. Outside a git repository only the
+  (`env.env_files`): the config's folder and each parent up to the root of its git repository (so one `.env` at
+  the repository root serves every job in it), then the working directory. Outside a git repository only the
   config's folder (no walk up to a home folder's `.env`).
 - Every provider factory takes the job's `ModelSpec` (`providers.create_provider`).
-- `dry_run.py` (M1) — builds the request, estimates tokens, returns nothing. `--dry-run` = this provider.
+- `dry_run.py` (M1): builds the request, estimates tokens, returns nothing. `--dry-run` = this provider.
   `tokens.py` counts images per model: 32-px patches × model multiplier (newer models) or 512-px tiles
   (older ones), from OpenAI's guide or measured on live runs; unknown models get the highest multiplier and a
   "rough" note. Output is sized from the field limits.
-- `fake.py` (M1, used by tests and the demo-without-key) — scripted responses: missing ids, junk JSON, 429.
+- `fake.py` (M1, used by tests and the demo-without-key): scripted responses with missing ids, junk JSON, 429.
 - `anthropic.py` (stub), batch mode (stub → M4).
 
 ### `checks/`
 - `required` (present and non-empty), `type` (formats the schema cannot express: a real `YYYY-MM-DD` date, a
   finite number), `enum` (trim + casefold, O(1) lookup in the compiled dict; difflib suggestion only on a miss,
-  the value is never replaced; escape value → review), `limits` (`max_words`, `max_length` — per item for
-  lists — and `max_items`), `regex` (full match, compiled once in the compiler).
-- `build_checks(spec)` — field name → the checks that apply, built once per run and handed to `RunChecks`.
+  the value is never replaced; escape value → review), `limits` (`max_words`, `max_length` (per item for
+  lists) and `max_items`), `regex` (full match, compiled once in the compiler).
+- `build_checks(spec)`: field name → the checks that apply, built once per run and handed to `RunChecks`.
 
 ### `report/`
 - Prices: packaged `data/prices.yaml` (USD per 1M tokens, with an `as_of` date; a dated model name uses its
   base name's entry), resolved by the compiler into `ModelSpec.price`; `model.price` in the config overrides
   it. Not part of `semantic_hash`. Unknown model and no override → no cost is shown, the report says why.
-- `CostEstimator` — usage → `Money`. Measured cost per unit from the sample, projection for every unit a full
+- `CostEstimator`: usage → `Money`. Measured cost per unit from the sample, projection for every unit a full
   `run` would still process, time from the sample's measured throughput; share of input tokens spent on the
   shared system prompt + schema.
-- `ReportBuilder` — collects `ReportData` from the manifest (sample rows streamed, table cut at 100 rows).
+- `ReportBuilder`: collects `ReportData` from the manifest (sample rows streamed, table cut at 100 rows).
 - Renderers: `md` → `report.md` in `output.dir` (M1), `html` with thumbnails (stub → M1.5).
 
 ### `export/`
 - `csv` (lists joined with `; `, `needs_review` column), `json` / `jsonl` (M1). All exporters stream rows
-  from a manifest cursor (`json` writes the array incrementally) — memory stays flat in N. One row per
+  from a manifest cursor (`json` writes the array incrementally), so memory stays flat in N. One row per
   processed unit (done and failed, duplicates included, by id): `id`, `status`, the fields, `needs_review`,
   `review_reasons`, `error`. Files are written under a temporary name and renamed, so an interrupted export
   never leaves a half file. `results.<ext>` in `output.dir`.
-- `review` (M2, `review.py`) — `review.csv`: `id, source, field, value, reason, suggestion`, one line per failed
+- `review` (M2, `review.py`) writes `review.csv` with `id, source, field, value, reason, suggestion`, one line per failed
   check and one per failed unit (empty field, `failed: <error>`), by id; streamed from
   `ManifestStore.iter_review()` (`needs_review = 1 OR status = 'failed'`). `source` is relative to `input.path`
   (the file name for a CSV input). The suggestion is a hint, never applied.
-- `db` (stub → M2).
+- `db` (M2, `db.py`, ADR-014): done units upserted by id into a SQLite (stdlib `sqlite3`) or Postgres (optional
+  `psycopg` 3, extra `pileorder[postgres]`) table; no ORM. The URL comes from `output.db.url_env`
+  (`PILEORDER_DB_URL` by default, `.env` read first); a literal `output.db.url` is allowed only without a password
+  (the config is validated for it), and a relative SQLite path is resolved against the config. The table is
+  created from the field types when missing (`create_table`); an existing table is used as it is, never altered:
+  missing columns are reported with the fix. `output.db.columns` maps export columns to table columns (`id` must be
+  mapped, it is the key). Rows come from the same streamed export rows as `csv`, filtered to `done`: a failed
+  unit has no values, and an upsert of empty fields would wipe a row the client already has. They go in batches
+  of `batch_size` (500), one transaction each; a connection or lock error retries the batch on a fresh connection
+  with backoff, up to `max_attempts`. Export is its own stage after the run, so a slow or locked database never
+  holds a model slot. The target is checked (settings, URL, driver) before any export file is written. Returns a
+  line such as `48 rows to table catalog in sqlite:///…`.
 
-### `app.py` — `Pipeline` facade (composition root)
+### `app.py`: `Pipeline` facade (composition root)
 `Pipeline.from_config(path)` → compiles `JobSpec`, opens the manifest, picks plugs from registries.
 Methods: `scan()`, `sample(n, seed)`, `run(retry_failed, limit)`, `status()`, `export(formats)`,
 `report()`. The CLI calls only these.
@@ -328,8 +342,8 @@ Maps `PileorderError`s to clean messages and exit codes; never prints a tracebac
 6. `export` → files in `output.dir`; `status` any time.
 
 `semantic_hash` covers model, instructions, fields, examples, grouping and path-hint / path-field settings, and
-for PDF jobs only the `pdf` settings (so the hash of image jobs did not change) —
-not `output`, `concurrency`, input paths.
+for PDF jobs only the `pdf` settings (so the hash of image jobs did not change),
+but not `output`, `concurrency`, input paths.
 
 ## 7. Where the "face features" go (extension map)
 
@@ -340,7 +354,7 @@ not `output`, `concurrency`, input paths.
 | Several photos per unit (group by folder / regex) | `adapters/images.py` + planner image cap per request | M2 ✓ |
 | Path as a hint; fields taken from the path | `engine/paths.py` + compiler (schema without path fields) | M2 ✓ |
 | Review sheet | `export/review.py` (data already in manifest since M1) | M2 ✓ |
-| Database writer | `export/db.py` | M2 |
+| Database writer (SQLite, Postgres) | `export/db.py` | M2 ✓ |
 | HTML report with thumbnails | `report/renderers/html.py` | M1.5 |
 | `init` scaffold | `cli` + `app.init()` + packaged example | M3 |
 | Re-run on new files | already works: `scan` + `run` take only `pending` | M1 (documented in M3) |
@@ -352,7 +366,7 @@ not `output`, `concurrency`, input paths.
 ## 8. Stub convention
 
 A planned plug is **registered** and raises `NotYetAvailable(feature, milestone)` on use. The CLI prints:
-`database export is planned for M2 — not available in this version.` The README "Not included yet" list is
+`` `pileorder init` scaffold is planned for M3; not available in this version. `` The README "Not included yet" list is
 generated from the same registry, so claims never run ahead of code.
 
 Registries are `plugins.Registry` instances, one per socket (`ADAPTERS`, `PROVIDERS`, `EXPORTERS`,
@@ -368,14 +382,16 @@ pileorder/
     cli.py  app.py  interfaces.py  errors.py
     models/  job/  adapters/  manifest/  engine/  engine/actions/
     providers/  checks/  report/  report/renderers/  export/
-    data/prices.yaml  data/example_job.yaml
+    data/prices.yaml
   tests/                    # mirrors src; fake provider; fixtures with tiny images
-  examples/product-catalog/ # job.yaml, categories.txt, download script, sample output
-  docs/ARCHITECTURE.md  docs/CONFIG.md
-  README.md  LICENSE (MIT)  .env.example
+  examples/clothing/        # the demo: CC0 photos, job.yaml, labels, score.py
+  examples/invoices/        # synthetic PDF invoices (text, scans, mixed, long)
+  examples/products/        # synthetic listing sheet (CSV rows with image links), db export to SQLite
+  docs/ARCHITECTURE.md
+  README.md  LICENSE (MIT)  .env.example  docker-compose.yml (Postgres for the db tests)
 ```
 
-## 10. M1 cut — "the clay" (minimum for the first public version)
+## 10. M1 cut: "the clay" (minimum for the first public version)
 
 **Built:** config compiler + schema builder (types: string, integer, number, boolean, date, enum,
 list[string]); images adapter; manifest; planner; async orchestrator with one semaphore; chunk worker with
@@ -402,13 +418,13 @@ killing `run` mid-way and re-running processes nothing twice; tests green withou
 
 Notation: N units, C `chunk_size`, K `concurrency`, E enum list size, F fields.
 
-**Where the cost really is — the model.** Requests ≈ ⌈N/C⌉ × (1 + retry share); retries are bounded by
+**Where the cost really is: the model.** Requests ≈ ⌈N/C⌉ × (1 + retry share); retries are bounded by
 `max_attempts`; with shrinking retry rounds a poison unit costs at most `max_attempts − 1` extra small requests. Tokens ≈ (N/C) × prefix + N × per-unit.
-A long enum list in the instructions costs O(E) tokens **per request** — prompt caching and a larger C
+A long enum list in the instructions costs O(E) tokens **per request**; prompt caching and a larger C
 amortise it; the sample report shows the prefix share so the client sees where the price comes from.
 
 **Local code must stay linear in N and flat in memory.** Per chunk: matching, validation, checks, usage
-split — O(C·F). Rules that keep it so (all in M1):
+split: O(C·F). Rules that keep it so (all in M1):
 
 | # | Rule | Prevents |
 |---|---|---|
@@ -425,5 +441,5 @@ split — O(C·F). Rules that keep it so (all in M1):
 Correctness note found in the same pass: `semantic_hash` covers enum **values** (loaded content), not the
 `values_file` path.
 
-Tests for this (in `tests/`): a 10⁵-unit synthetic manifest with the fake provider — `run` time grows
+Tests for this (in `tests/`): a 10⁵-unit synthetic manifest with the fake provider: `run` time grows
 linearly with N (no quadratic step), peak memory does not grow with N; seeded `sample` returns the same ids twice.

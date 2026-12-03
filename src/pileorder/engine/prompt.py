@@ -17,7 +17,7 @@ A unit may contain several photos. All photos of one unit show the same single i
 combine what they show into one answer for that item."""
 
 _PATH_RULE = """\
-A unit may start with a line "Path: ..." — where its file lies in the client's folders.
+A unit may start with a line "Path: ...": where its file lies in the client's folders.
 Treat it as a hint only: when {content} it, trust {trust}."""
 
 

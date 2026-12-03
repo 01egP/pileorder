@@ -1,8 +1,8 @@
-"""Validate one returned item against the fields the model fills — the same rules as the strict response schema.
+"""Validate one returned item against the fields the model fills, with the same rules as the strict response schema.
 
 Providers with strict structured output almost never break these; the check is here for providers and
 responses that do (and for the fake provider's junk). Content rules (enum lists checked locally, word limits,
-regex, dates) are checks, not schema — they run later and send a unit to review instead of retrying it.
+regex, dates) are checks, not schema: they run later and send a unit to review instead of retrying it.
 """
 
 from __future__ import annotations

@@ -119,7 +119,7 @@ def test_max_images_per_unit_keeps_the_first_photos_and_reports_the_rest(make_pi
     report = p.scan()
     assert _sources(p, "p") == ["0.jpg", "1.jpg"]
     assert report.dropped_files == {"over max_images_per_unit (2)": 3}
-    assert "files left out of their unit — over max_images_per_unit (2): 3 (e.g. p: 2.jpg" in report.summary()
+    assert "files left out of their unit, over max_images_per_unit (2): 3 (e.g. p: 2.jpg" in report.summary()
 
 
 def test_an_oversized_photo_is_left_out_and_a_group_with_none_left_is_skipped(make_pipeline, job_dir):
