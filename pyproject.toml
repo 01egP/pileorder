@@ -1,7 +1,7 @@
 [project]
 name = "pileorder"
 dynamic = ["version"]
-description = "Turn folders of images into structured, checked data with AI: sample run with a cost estimate, resumable batch runs, CSV / JSON export."
+description = "Turn piles of images, PDFs or spreadsheet rows into structured, checked data with AI: sample run with a cost estimate, resumable batch runs, CSV / JSON / database export."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -14,7 +14,7 @@ dependencies = [
     "openai>=1.40",
     "pypdfium2>=4.30",
 ]
-keywords = ["llm", "openai", "vision", "data-extraction", "structured-output", "batch-processing", "image-classification", "product-catalog", "etl", "cli"]
+keywords = ["llm", "openai", "vision", "data-extraction", "structured-output", "batch-processing", "image-classification", "product-catalog", "etl", "cli", "pdf", "csv", "sqlite", "postgres"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
