@@ -1,4 +1,4 @@
-"""ChunkWorker: runs the chunk workflow — an ordered list of small actions sharing one context."""
+"""ChunkWorker: runs the chunk workflow, an ordered list of small actions sharing one context."""
 
 from __future__ import annotations
 

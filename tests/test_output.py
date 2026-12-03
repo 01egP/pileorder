@@ -99,10 +99,10 @@ def test_export_of_an_empty_manifest_writes_headers_only(pipeline):
     assert json.loads(path.read_text(encoding="utf-8")) == []
 
 
-def test_export_rejects_a_planned_format_before_writing(pipeline):
-    from pileorder.errors import NotYetAvailable
+def test_export_db_without_a_target_fails_before_writing(pipeline):
+    from pileorder.errors import ConfigError
 
-    with pytest.raises(NotYetAvailable, match="planned for M2"):
+    with pytest.raises(ConfigError, match="output.db"):
         pipeline.export(["csv", "db"])
     assert not (pipeline.spec.output.dir / "results.csv").exists()
 
@@ -164,7 +164,7 @@ def test_sample_report_has_cost_per_unit_projection_and_problems(pipeline):
     text = path.read_text(encoding="utf-8")
 
     assert path.name == "report.md"
-    assert "Units processed: 3 — 3 done (3 need review), 0 failed" in text
+    assert "Units processed: 3; 3 done (3 need review), 0 failed" in text
     assert "Per unit (measured): $0.000180" in text  # (100 × 1 + 20 × 4) / 1M
     assert "Units still to process: 4" in text
     assert "Estimated cost: $0.000720" in text

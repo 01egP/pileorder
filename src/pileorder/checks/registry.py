@@ -1,4 +1,4 @@
-"""Which checks apply to which field — decided once per run, not per value."""
+"""Which checks apply to which field, decided once per run, not per value."""
 
 from __future__ import annotations
 

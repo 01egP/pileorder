@@ -1,4 +1,4 @@
-"""SQLite manifest — the only state of a job."""
+"""SQLite manifest: the only state of a job."""
 
 from pileorder.manifest.store import (
     MISSING_FROM_RESPONSE,

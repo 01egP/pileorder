@@ -14,8 +14,10 @@ from pileorder.errors import ConfigError
 from pileorder.job.loader import load_raw
 from pileorder.job.prices import packaged_price
 from pileorder.job.raw_models import (
+    DEFAULT_DB_URL_ENV,
     DEFAULT_EXTENSIONS,
     RawBatching,
+    RawDbOutput,
     RawField,
     RawInput,
     RawJob,
@@ -26,6 +28,7 @@ from pileorder.models import (
     PDF_PAGES_PER_UNIT,
     BatchingSpec,
     CsvSpec,
+    DbSpec,
     EnumSpec,
     Example,
     FieldSpec,
@@ -89,7 +92,11 @@ class JobCompiler:
                 max_attempts=raw.batching.max_attempts,
                 max_images_per_request=raw.batching.max_images_per_request,
             ),
-            output=OutputSpec(formats=tuple(dict.fromkeys(raw.output.formats)), dir=_resolve(base, raw.output.dir)),
+            output=OutputSpec(
+                formats=tuple(dict.fromkeys(raw.output.formats)),
+                dir=_resolve(base, raw.output.dir),
+                db=_db(raw.output.db, base),
+            ),
             instructions=raw.instructions.strip(),
             fields=fields,
             examples=tuple(Example(e.input_hint, MappingProxyType(dict(e.output))) for e in raw.examples),
@@ -181,6 +188,29 @@ def _price(raw: RawModel) -> Price | None:
     if raw.price is not None:
         return Price(Decimal(str(raw.price.input_per_1m)), Decimal(str(raw.price.output_per_1m)), source="config")
     return packaged_price(raw.provider, raw.name)
+
+
+def _db(raw: RawDbOutput | None, base: Path) -> DbSpec | None:
+    if raw is None:
+        return None
+    return DbSpec(
+        table=raw.table,
+        url=sqlite_url_relative_to(raw.url, base) if raw.url is not None else None,
+        url_env=raw.url_env or DEFAULT_DB_URL_ENV,
+        columns=MappingProxyType(dict(raw.columns)),
+        create_table=raw.create_table,
+        batch_size=raw.batch_size,
+        max_attempts=raw.max_attempts,
+    )
+
+
+def sqlite_url_relative_to(url: str, base: Path) -> str:
+    """`sqlite:///out/results.db` is relative to the config's folder (like every path in the config);
+    `sqlite:////abs/path.db` is absolute. Other URLs are left as they are."""
+    prefix = "sqlite:///"
+    if not url.startswith(prefix) or url.startswith(prefix + "/"):
+        return url
+    return prefix + "/" + _resolve(base, url[len(prefix):]).as_posix().lstrip("/")
 
 
 def _resolve(base: Path, value: str) -> Path:

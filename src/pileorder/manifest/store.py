@@ -47,7 +47,7 @@ class Candidate:
 
 @dataclass(frozen=True)
 class ItemRow:
-    """One manifest row as stored — for tests, diagnostics and exporters."""
+    """One manifest row as stored, for tests, diagnostics and exporters."""
 
     id: str
     status: str
@@ -316,7 +316,7 @@ class ManifestStore:
 
     def _copy_to_duplicates(self, canonical_ids: list[str] | None) -> int:
         # `+c.status` keeps SQLite off `idx_items_status` for the canonical row: once most items are `done`,
-        # that index walks every done row, and this runs after each chunk — O(N) per chunk, O(N²) per run.
+        # that index walks every done row, and this runs after each chunk: O(N) per chunk, O(N²) per run.
         # Without it the join goes through the primary key and `idx_items_duplicate_of`.
         sql = """
             UPDATE items SET status = c.status, result_json = c.result_json, error = c.error,
@@ -380,7 +380,7 @@ class ManifestStore:
             cursor.close()
 
     def iter_review(self) -> Iterator[ReviewItem]:
-        """Units a person should look at — flagged by checks (`needs_review`) or failed — by id, streamed."""
+        """Units a person should look at (flagged by checks via `needs_review`, or failed), by id, streamed."""
         cursor = self._conn.execute(
             "SELECT id, status, source, error, check_failures_json FROM items "
             "WHERE needs_review = 1 OR status = 'failed' ORDER BY id"
@@ -410,7 +410,7 @@ class ManifestStore:
         return tuple(row.fetchone())  # type: ignore[return-value]
 
     def get_status(self, unit_id: str) -> tuple[str, str | None, str | None]:
-        """(status, error, duplicate_of) of one unit — for tests and diagnostics."""
+        """(status, error, duplicate_of) of one unit, for tests and diagnostics."""
         row = self._conn.execute("SELECT status, error, duplicate_of FROM items WHERE id = ?", (unit_id,)).fetchone()
         if row is None:
             raise KeyError(unit_id)
@@ -426,9 +426,9 @@ _ITEM_COLUMNS = (
 class ScanWriter:
     """Buffers scan rows and writes them every `_SCAN_BATCH` rows, inside the transaction of `scan_writer`.
 
-    `fresh` — new or changed units: (re)set to pending, previous results cleared.
-    `touched` — same content, only size / mtime refreshed (results kept).
-    `skipped` — unreadable or excluded, with the reason. `missing` — ids gone from disk.
+    `fresh`: new or changed units: (re)set to pending, previous results cleared.
+    `touched`: same content, only size / mtime refreshed (results kept).
+    `skipped`: unreadable or excluded, with the reason. `missing`: ids gone from disk.
     """
 
     def __init__(self, conn: sqlite3.Connection, now: str) -> None:

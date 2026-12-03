@@ -1,4 +1,4 @@
-"""M2: PDF documents — text layer or page images, 10-page split, page-range hashes, config rules."""
+"""M2: PDF documents: text layer or page images, 10-page split, page-range hashes, config rules."""
 
 from __future__ import annotations
 
@@ -238,7 +238,7 @@ def test_loads_from_many_threads_at_once_do_not_crash(make_pipeline, job_dir):
     units = p.store.units(_ids(p))
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(lambda u: p.adapter.load(u, p.spec), units * 4))
-    assert all(len(r.parts) == 4 for r in results)  # text (pages 1–2, "Page 3:"), image, "Page 4:", image
+    assert all(len(r.parts) == 4 for r in results)  # text (pages 1-2, "Page 3:"), image, "Page 4:", image
 
 
 # --- end to end on the fake provider --------------------------------------------------------------------------

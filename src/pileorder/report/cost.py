@@ -30,7 +30,7 @@ class CostEstimator:
     def note(self, model: str) -> str:
         p = self.price
         if p is None:
-            return f"no price known for model '{model}' — set `model.price` in the config to see costs"
+            return f"no price known for model '{model}'; set `model.price` in the config to see costs"
         when = f", as of {p.as_of}" if p.as_of else ""
         return (
             f"{p.input_per_1m} / {p.output_per_1m} USD per 1M input / output tokens ({p.source}{when}); "

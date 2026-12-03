@@ -1,6 +1,6 @@
 """Where a unit lies: the path hint for the model and the field values taken from the path.
 
-A unit's path is its first file relative to `input.path` (posix separators) — for a grouped unit, the first
+A unit's path is its first file relative to `input.path` (posix separators); for a grouped unit, the first
 photo of the group. Adapter-agnostic: works on `Unit.sources`, so PDF and CSV units can use it too.
 """
 

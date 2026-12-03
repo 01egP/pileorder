@@ -1,4 +1,4 @@
-# Demo job: catalog fields from a seller's spreadsheet — one row per listing.
+# Demo job: catalog fields from a seller's spreadsheet, one row per listing.
 # products.csv is synthetic (every listing is made up); 16 rows link a photo from ../clothing/photos (CC0, see
 # ../clothing/SOURCE.md), 12 rows are text only. labels.csv holds the true values.
 # Three rows show what goes to review: a repeated SKU (skipped at scan), a broken image link (failed, with the
