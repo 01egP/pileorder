@@ -13,7 +13,7 @@ class CallModel:
     """provider.send. Transport retries (429, 5xx, timeouts) live in the provider / SDK.
 
     A transient error that is still failing after those retries, a refusal or unparseable content fails
-    this attempt of the whole chunk (`ctx.error`) — the units are retried. A non-transient provider error
+    this attempt of the whole chunk (`ctx.error`); the units are retried. A non-transient provider error
     (bad key, unknown model) is raised: every other chunk would fail the same way, so the run stops.
     """
 

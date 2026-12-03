@@ -66,7 +66,9 @@ class FieldCheck(Protocol):
 class Exporter(Protocol):
     format: str
 
-    def export(self, store: ManifestStore, spec: JobSpec) -> Path: ...
+    def export(self, store: ManifestStore, spec: JobSpec) -> Path | str:
+        """Write the results; return the file written, or a line saying where the rows went."""
+        ...
 
 
 @runtime_checkable

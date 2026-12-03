@@ -5,6 +5,7 @@ from __future__ import annotations
 import codecs
 import re
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -210,9 +211,71 @@ class RawExample(_Strict):
     output: dict[str, Any]
 
 
+SQL_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+TABLE_NAME = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*\.)?[A-Za-z_][A-Za-z0-9_]*$")  # optional `schema.` prefix
+DEFAULT_DB_URL_ENV = "PILEORDER_DB_URL"
+
+
+class RawDbOutput(_Strict):
+    """Where `export --format db` writes. The URL comes from an environment variable (`.env`) by default."""
+
+    url: str | None = None  # a literal URL, for SQLite: `sqlite:///out/results.db` (relative to the config)
+    url_env: str | None = None  # the name of the variable that holds the URL; default PILEORDER_DB_URL
+    table: str
+    columns: dict[str, str] = {}  # export column -> table column; empty: every column under its own name
+    create_table: bool = True
+    batch_size: int = Field(500, ge=1, le=10_000)
+    max_attempts: int = Field(3, ge=1, le=10)
+
+    @field_validator("table")
+    @classmethod
+    def _table(cls, v: str) -> str:
+        if not TABLE_NAME.match(v):
+            raise ValueError("use letters, digits and underscores, optionally with a schema: `schema.table`")
+        return v
+
+    @field_validator("columns")
+    @classmethod
+    def _columns(cls, v: dict[str, str]) -> dict[str, str]:
+        bad = sorted(c for c in v.values() if not SQL_NAME.match(c))
+        if bad:
+            raise ValueError(f"column names use letters, digits and underscores: {', '.join(bad)}")
+        lowered = [c.lower() for c in v.values()]
+        dupes = sorted({c for c in lowered if lowered.count(c) > 1})
+        if dupes:
+            raise ValueError(f"two values go to the same column: {', '.join(dupes)}")
+        if v and "id" not in v:
+            raise ValueError("map `id` too: rows are matched by it (upsert)")
+        return v
+
+    @model_validator(mode="after")
+    def _one_url(self) -> RawDbOutput:
+        if self.url is not None and self.url_env is not None:
+            raise ValueError("use either `url` or `url_env`, not both")
+        if self.url is not None and _has_password(self.url):
+            raise ValueError(
+                "the URL holds a password: put it in .env (PILEORDER_DB_URL=...) and leave `url` out of the config"
+            )
+        return self
+
+
+def _has_password(url: str) -> bool:
+    try:
+        return urlsplit(url).password is not None
+    except ValueError:
+        return False
+
+
 class RawOutput(_Strict):
     formats: list[Literal["csv", "json", "jsonl", "review", "db"]] = ["csv", "json"]
     dir: str = "./out"
+    db: RawDbOutput | None = None
+
+    @model_validator(mode="after")
+    def _db_settings(self) -> RawOutput:
+        if "db" in self.formats and self.db is None:
+            raise ValueError("the db format needs `output.db` with at least `table`")
+        return self
 
 
 class RawJob(_Strict):
@@ -244,6 +307,14 @@ class RawJob(_Strict):
                 )
         if len(self.input.path_fields) == len(self.fields):
             raise ValueError("every field comes from the path: at least one field must be left to the model")
+        if self.output.db is not None and self.output.db.columns:
+            known = {"id", "status", *names, "needs_review", "review_reasons", "error"}
+            unknown = sorted(set(self.output.db.columns) - known)
+            if unknown:
+                raise ValueError(
+                    f"output.db.columns: unknown export columns {', '.join(unknown)}. "
+                    f"Known: {', '.join(['id', 'status', *names, 'needs_review', 'review_reasons', 'error'])}"
+                )
         for i, ex in enumerate(self.examples):
             unknown = sorted(set(ex.output) - set(names))
             if unknown:

@@ -149,8 +149,8 @@ def test_planned_plugs_fail_fast_at_load(write_config, old, new, milestone):
         Pipeline.from_config(write_config(BASE_CONFIG.replace(old, new)))
 
 
-def test_planned_export_format_fails_fast(write_config):
-    with pytest.raises(NotYetAvailable, match="M2"):
+def test_db_format_without_settings_fails_fast(write_config):
+    with pytest.raises(ConfigError, match="output.db"):
         Pipeline.from_config(write_config(BASE_CONFIG + "output:\n  formats: [csv, db]\n"))
 
 

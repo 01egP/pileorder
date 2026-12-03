@@ -20,7 +20,7 @@ class ReportBuilder:
         self.costs = CostEstimator(spec.model.price)
 
     def build(self, result: RunResult, *, prefix_tokens: int = 0) -> ReportData:
-        """`prefix_tokens` — estimated tokens of the shared system prompt + schema sent with every request."""
+        """`prefix_tokens`: estimated tokens of the shared system prompt + schema sent with every request."""
         rows = []
         review_by_field: Counter[str] = Counter()
         failed_reasons: Counter[str] = Counter()

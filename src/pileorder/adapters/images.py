@@ -28,7 +28,7 @@ JPEG_QUALITY = 85
 
 
 class ImagesAdapter:
-    """One image file = one unit, or — with `group_by` — one unit per folder / per regex key.
+    """One image file = one unit, or (with `group_by`) one unit per folder / per regex key.
 
     A group's members are ordered by path; `max_images_per_unit` keeps the first N. Members that are too
     large, empty or over the limit are left out of the unit and reported; a group with no member left is skipped.
@@ -124,7 +124,7 @@ class ImagesAdapter:
 
 
 def _stamp(members: list[tuple[Path, os.stat_result]]) -> int:
-    """A signed 64-bit stamp of every member's name, size and mtime — the group's scan-cache key."""
+    """A signed 64-bit stamp of every member's name, size and mtime: the group's scan-cache key."""
     digest = hashlib.blake2b(digest_size=8)
     for path, st in members:
         digest.update(f"{path}\0{st.st_size}\0{st.st_mtime_ns}\n".encode("utf-8", "surrogateescape"))

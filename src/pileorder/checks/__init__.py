@@ -1,6 +1,6 @@
 """Field checks: cheap, deterministic rules run on every returned item.
 
-A failed check never retries a unit — the unit is `done` and flagged `needs_review`. The model's own
+A failed check never retries a unit: the unit is `done` and flagged `needs_review`. The model's own
 "confidence" is not a check and is never asked for.
 """
 

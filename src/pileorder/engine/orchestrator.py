@@ -1,7 +1,7 @@
 """Orchestrator: executes a `RunPlan` with a bounded queue and a fixed set of consumers.
 
 At most `concurrency` chunks have payloads in memory; model calls share one semaphore. After each chunk
-the manifest is updated in one transaction, so a crash or Ctrl+C loses only the chunks in flight — their
+the manifest is updated in one transaction, so a crash or Ctrl+C loses only the chunks in flight; their
 units stay `pending` and the next `run` picks them up. Progress comes from in-memory counters, never from
 per-chunk `COUNT` queries.
 """

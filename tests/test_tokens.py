@@ -111,5 +111,5 @@ def test_output_without_field_specs_uses_defaults():
     ],
 )
 def test_text_estimate_is_close_to_o200k_on_numbers_and_prose(text, o200k):
-    """Counts from tiktoken o200k_base (2026-12-02). Characters ÷ 4 was 30–40% under on invoice tables."""
+    """Counts from tiktoken o200k_base (2026-12-02). Characters ÷ 4 was 30-40% under on invoice tables."""
     assert o200k * 0.9 <= text_tokens(text) <= o200k * 1.1

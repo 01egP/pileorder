@@ -36,11 +36,11 @@ def main() -> None:
         if got["category"] == label:
             category_hits += 1
         else:
-            mismatches.append(f"  {name}: category {got['category']!r}, label {label!r} — {got['title']}")
+            mismatches.append(f"  {name}: category {got['category']!r}, label {label!r} ({got['title']})")
         if truthy(got["for_kids"]) == truthy(want["kids"]):
             kids_hits += 1
         else:
-            mismatches.append(f"  {name}: for_kids {got['for_kids']}, label {want['kids']} — {got['title']}")
+            mismatches.append(f"  {name}: for_kids {got['for_kids']}, label {want['kids']} ({got['title']})")
 
     n = len(gold) - len(missing)
     print(f"Scored {n} of {len(gold)} photos" + (f" ({len(missing)} without a result)" if missing else ""))

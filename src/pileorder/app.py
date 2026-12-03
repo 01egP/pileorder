@@ -1,4 +1,4 @@
-"""`Pipeline` facade — the composition root. The CLI calls only this."""
+"""`Pipeline` facade: the composition root. The CLI calls only this."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from pileorder.engine.prompt import build_system_prompt
 from pileorder.env import env_files, load_env_file
 from pileorder.errors import ConfigChanged
 from pileorder.export import EXPORTERS
+from pileorder.export.db import check_db_target
 from pileorder.interfaces import InputAdapter, ModelProvider
 from pileorder.job import JobCompiler
 from pileorder.manifest import ManifestStore
@@ -156,10 +157,12 @@ class Pipeline:
         data = ReportBuilder(self.spec, self.store).build(result, prefix_tokens=prefix)
         return RENDERERS.create("md").render(data, self.spec.output.dir)
 
-    def export(self, formats: Sequence[str] | None = None) -> list[Path]:
+    def export(self, formats: Sequence[str] | None = None) -> list[Path | str]:
         """Write result files from the manifest. Never calls the model; can be repeated any time."""
         formats = list(dict.fromkeys(formats or self.spec.output.formats))
         exporters = [EXPORTERS.create(f) for f in formats]  # fail on a bad format before writing anything
+        if "db" in formats:
+            check_db_target(self.spec)  # settings, URL and driver, also before writing anything
         return [e.export(self.store, self.spec) for e in exporters]
 
     def status(self) -> dict[str, int]:

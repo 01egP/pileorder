@@ -32,7 +32,7 @@ def main() -> None:
             if got[field].strip().lower() == want[field].strip().lower():
                 hits[field] += 1
             else:
-                mismatches.append(f"  {sku}: {field} {got[field]!r}, label {want[field]!r} — {got['title']}")
+                mismatches.append(f"  {sku}: {field} {got[field]!r}, label {want[field]!r} ({got['title']})")
 
     n = len(scored)
     print(f"Scored {n} of {len(gold)} rows" + (f" ({len(gold) - n} without a result)" if n < len(gold) else ""))

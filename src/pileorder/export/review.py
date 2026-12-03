@@ -1,8 +1,8 @@
-"""The review sheet: one line per thing a person should check — a failed check, or a unit that failed.
+"""The review sheet: one line per thing a person should check: a failed check, or a unit that failed.
 
 Columns: id, source, field, value, reason, suggestion. A unit flagged on two fields has two lines; a failed unit
 has one line with an empty field and the error as the reason. Sorted by id, streamed from the manifest.
-The checks' `suggestion` (the closest allowed value of an enum) is a hint for the reviewer — never applied.
+The checks' `suggestion` (the closest allowed value of an enum) is a hint for the reviewer, never applied.
 """
 
 from __future__ import annotations

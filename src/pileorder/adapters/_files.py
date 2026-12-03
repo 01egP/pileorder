@@ -13,7 +13,7 @@ def input_files(root: Path, spec: InputSpec) -> Iterator[Path]:
     """Files with one of `spec.extensions` under `root`, a folder's own files (by name) before its subfolders (by name).
 
     Hidden files and folders are skipped. The order is stable across runs, and every folder's files come
-    together — `group_by: folder` relies on that.
+    together; `group_by: folder` relies on that.
     """
     extensions = {f".{e}" for e in spec.extensions}
     try:
