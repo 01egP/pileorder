@@ -2,7 +2,8 @@
 # User and password come from .env (names in .env.example):  docker compose up -d
 services:
   postgres:
-    image: postgres:17
+    # bookworm keeps legacy zone names (Europe/Kiev) that some clients still send, e.g. DBeaver on macOS
+    image: postgres:17-bookworm
     environment:
       POSTGRES_USER: ${PILEORDER_PG_USER:?set PILEORDER_PG_USER in .env}
       POSTGRES_PASSWORD: ${PILEORDER_PG_PASSWORD:?set PILEORDER_PG_PASSWORD in .env}
