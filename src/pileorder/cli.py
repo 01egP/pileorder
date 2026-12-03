@@ -16,7 +16,7 @@ from pileorder.errors import PileorderError
 from pileorder.plugins import FEATURES, planned_features
 
 app = typer.Typer(
-    help="Turn piles of images into structured, checked data with AI.",
+    help="Turn piles of images, PDFs or spreadsheet rows into structured, checked data with AI.",
     no_args_is_help=True,
     add_completion=False,
 )
