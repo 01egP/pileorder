@@ -1,4 +1,4 @@
-"""Sample report: cost estimate, report data, renderers (markdown in M1; HTML is planned)."""
+"""Sample report: cost estimate, report data, renderers (markdown; HTML is planned)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,6 @@ from pileorder.report.renderers import MarkdownRenderer
 
 RENDERERS: Registry[ReportRenderer] = Registry("report format")
 RENDERERS.register("md", MarkdownRenderer)
-RENDERERS.register_planned("html", "HTML report with thumbnails", "M1.5")
+RENDERERS.register_planned("html", "HTML report with thumbnails", "a later version")
 
 __all__ = ["RENDERERS", "CostEstimator", "MarkdownRenderer", "ReportBuilder"]

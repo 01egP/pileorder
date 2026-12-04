@@ -1,4 +1,4 @@
-"""Input adapters by name. Planned adapters are registered as stubs that name their milestone."""
+"""Input adapters by name. Planned adapters are registered as stubs that name their version."""
 
 from __future__ import annotations
 

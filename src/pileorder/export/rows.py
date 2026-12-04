@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any
 
-from pileorder.manifest import ItemRow, ManifestStore
+from pileorder.manifest import ALL, ItemRow, ManifestStore, Selection
 from pileorder.models import JobSpec
 
 LEAD_COLUMNS = ("id", "status")
@@ -16,9 +16,9 @@ def columns(spec: JobSpec) -> list[str]:
     return [*LEAD_COLUMNS, *(f.name for f in spec.fields), *TAIL_COLUMNS]
 
 
-def export_rows(store: ManifestStore, spec: JobSpec) -> Iterator[dict[str, Any]]:
+def export_rows(store: ManifestStore, spec: JobSpec, selection: Selection = ALL) -> Iterator[dict[str, Any]]:
     """Done and failed units in id order; a failed unit has empty fields and the reason in `error`."""
-    for item in store.iter_results():
+    for item in store.iter_results(selection=selection):
         yield row(item, spec)
 
 

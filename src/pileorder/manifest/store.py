@@ -15,14 +15,19 @@ from types import TracebackType
 from pileorder.errors import ManifestError
 from pileorder.models import CheckFailure, ChunkOutcome, RunMode, Unit, UnitStatus
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 MISSING_REASON = "no longer found on disk"
 MISSING_FROM_RESPONSE = "missing from the model response"
 _SQL_BATCH = 500  # ids per `IN (...)`; below SQLite's parameter limit
 _SCAN_BATCH = 2000  # scan rows buffered before a write (same transaction)
 _CLEARED = (
     "result_json = NULL, check_failures_json = NULL, needs_review = 0, input_tokens = 0, output_tokens = 0, "
-    "run_id = NULL, run_mode = NULL, config_hash = NULL, error = NULL"
+    "run_id = NULL, run_mode = NULL, config_hash = NULL, error = NULL, to_deliver = 0"
+)
+# A unit leaving the pile (gone from disk, or unreadable now): news for the client only if it has the row.
+# Assigned in an UPDATE / upsert, so `status` and `delivered_in` are the values before the change.
+_GONE_TO_DELIVER = (
+    "to_deliver = CASE WHEN status = 'skipped' THEN to_deliver WHEN delivered_in IS NOT NULL THEN 1 ELSE 0 END"
 )
 
 
@@ -76,6 +81,82 @@ class ReviewItem:
 
 
 @dataclass(frozen=True)
+class RemovedItem:
+    """A unit the client has a row for that left the pile: gone from disk, or unreadable now."""
+
+    id: str
+    sources: tuple[Path, ...]
+    reason: str
+    since: str
+
+
+@dataclass(frozen=True)
+class Selection:
+    """Which units an export reads. Default: everything (`export`).
+
+    `pending`: news not delivered yet (`export --new`). `delivery`: what the client last got in delivery N
+    (`export --delivery N`); a unit sent again in a later delivery, or changed since, belongs to that one.
+    """
+
+    pending: bool = False
+    delivery: int | None = None
+
+    def results(self) -> tuple[str, tuple]:
+        if self.pending:
+            return f"({_PENDING_RESULT})", ()
+        if self.delivery is not None:
+            return "(status IN ('done', 'failed') AND delivered_in = ? AND to_deliver = 0)", (self.delivery,)
+        return "status IN ('done', 'failed')", ()
+
+    def removed(self) -> tuple[str, tuple]:
+        if self.pending:
+            return f"({_PENDING_REMOVED})", ()
+        if self.delivery is not None:
+            return "(status = 'skipped' AND delivered_in = ? AND to_deliver = 0)", (self.delivery,)
+        raise ValueError("removed units belong to a delivery: use a pending or a delivery selection")
+
+
+ALL = Selection()
+# News for the next delivery: a full-run result (sample results are not the client's yet), or a unit gone.
+_PENDING_RESULT = "to_deliver = 1 AND status IN ('done', 'failed') AND run_mode = 'full'"
+_PENDING_REMOVED = "to_deliver = 1 AND status = 'skipped'"
+
+
+@dataclass(frozen=True)
+class DeliveryDraft:
+    """A delivery being written: its number and what it carries. Recorded only when the files are written."""
+
+    id: int
+    created_at: str
+    units: int
+    removed: int
+
+
+@dataclass(frozen=True)
+class DeliveryRecord:
+    id: int
+    created_at: str
+    formats: tuple[str, ...]
+    units: int
+    removed: int
+
+
+@dataclass(frozen=True)
+class RunRecord:
+    """One row of the `runs` table: a sample or a full run, with what it did and spent."""
+
+    id: int
+    mode: str
+    started_at: str
+    finished_at: str | None
+    done: int
+    failed: int
+    needs_review: int
+    input_tokens: int
+    output_tokens: int
+
+
+@dataclass(frozen=True)
 class ScanRow:
     id: str
     sources: tuple[Path, ...]
@@ -88,6 +169,37 @@ class ScanRow:
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _schema_version(conn: sqlite3.Connection) -> int | None:
+    """The manifest's schema version, or None for a new (empty) file."""
+    exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_version'").fetchone()
+    if exists is None:
+        return None
+    return conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0]
+
+
+def _upgrade_from_1(conn: sqlite3.Connection, schema: str) -> None:
+    """Schema 1 -> 2 (delivery tracking for `export --new`), in one transaction: all of it or nothing.
+
+    Deliveries were not tracked before, so every processed unit counts as not delivered yet: the first
+    `export --new` after the upgrade sends all of them.
+    """
+    try:
+        conn.executescript(
+            "BEGIN;"
+            "ALTER TABLE items ADD COLUMN delivered_in INTEGER;"
+            "ALTER TABLE items ADD COLUMN to_deliver INTEGER NOT NULL DEFAULT 0;"
+            "UPDATE items SET to_deliver = 1 WHERE status IN ('done', 'failed');"
+            f"{schema};"
+            "DELETE FROM schema_version;"
+            f"INSERT INTO schema_version(version) VALUES ({SCHEMA_VERSION});"
+            "COMMIT;"
+        )
+    except sqlite3.DatabaseError:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
 
 
 class ManifestStore:
@@ -103,15 +215,19 @@ class ManifestStore:
             conn = sqlite3.connect(path)
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA synchronous=NORMAL")
-            conn.executescript(resources.files("pileorder.manifest").joinpath("schema.sql").read_text("utf-8"))
-            row = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()
-            if row[0] is None:
-                with conn:
-                    conn.execute("INSERT INTO schema_version(version) VALUES (?)", (SCHEMA_VERSION,))
-            elif row[0] > SCHEMA_VERSION:
+            version = _schema_version(conn)
+            if version is not None and version > SCHEMA_VERSION:
                 raise ManifestError(
-                    f"{path} was written by a newer pileorder (schema {row[0]}); upgrade pileorder to use it"
+                    f"{path} was written by a newer pileorder (schema {version}); upgrade pileorder to use it"
                 )
+            schema = resources.files("pileorder.manifest").joinpath("schema.sql").read_text("utf-8")
+            if version == 1:
+                _upgrade_from_1(conn, schema)
+            else:
+                conn.executescript(schema)
+                if version is None:
+                    with conn:
+                        conn.execute("INSERT INTO schema_version(version) VALUES (?)", (SCHEMA_VERSION,))
         except sqlite3.DatabaseError as e:
             raise ManifestError(f"cannot open manifest {path}: {e}") from e
         return cls(conn, path)
@@ -265,7 +381,7 @@ class ManifestStore:
                 """
                 UPDATE items SET status = 'done', attempts = attempts + 1, result_json = ?, error = NULL,
                     check_failures_json = ?, needs_review = ?, input_tokens = ?, output_tokens = ?, run_id = ?,
-                    run_mode = ?, config_hash = ?, updated_at = ?
+                    run_mode = ?, config_hash = ?, to_deliver = 1, updated_at = ?
                 WHERE id = ?
                 """,
                 (
@@ -290,7 +406,7 @@ class ManifestStore:
                 """
                 UPDATE items SET status = 'failed', attempts = attempts + 1, error = ?, result_json = NULL,
                     check_failures_json = NULL, needs_review = 0, input_tokens = 0, output_tokens = 0, run_id = ?,
-                    run_mode = ?, config_hash = ?, updated_at = ?
+                    run_mode = ?, config_hash = ?, to_deliver = 1, updated_at = ?
                 WHERE id = ?
                 """,
                 (
@@ -322,7 +438,7 @@ class ManifestStore:
             UPDATE items SET status = c.status, result_json = c.result_json, error = c.error,
                 check_failures_json = c.check_failures_json, needs_review = c.needs_review, input_tokens = 0,
                 output_tokens = 0, run_id = c.run_id, run_mode = c.run_mode, config_hash = c.config_hash,
-                updated_at = c.updated_at
+                to_deliver = 1, updated_at = c.updated_at
             FROM items AS c
             WHERE items.duplicate_of = c.id AND +c.status IN ('done', 'failed') AND items.status != 'skipped'
         """
@@ -364,26 +480,30 @@ class ManifestStore:
             raise KeyError(unit_id)
         return _item_row(row)
 
-    def iter_results(self, *, run_mode: str | None = None) -> Iterator[ItemRow]:
+    def iter_results(self, *, run_mode: str | None = None, selection: Selection = ALL) -> Iterator[ItemRow]:
         """Processed units (`done` and `failed`, duplicates included), ordered by id, streamed from a cursor.
 
-        Memory stays flat in N: rows are fetched as the caller iterates. `run_mode` limits it to one kind of run.
+        Memory stays flat in N: rows are fetched as the caller iterates. `run_mode` limits it to one kind of run,
+        `selection` to the units of a delivery.
         """
-        where = "status IN ('done', 'failed')" + (" AND run_mode = ?" if run_mode else "")
-        cursor = self._conn.execute(
-            f"SELECT {_ITEM_COLUMNS} FROM items WHERE {where} ORDER BY id", (run_mode,) if run_mode else ()
-        )
+        where, params = selection.results()
+        if run_mode:
+            where, params = f"{where} AND run_mode = ?", (*params, run_mode)
+        cursor = self._conn.execute(f"SELECT {_ITEM_COLUMNS} FROM items WHERE {where} ORDER BY id", params)
         try:
             while rows := cursor.fetchmany(_SQL_BATCH):
                 yield from (_item_row(r) for r in rows)
         finally:
             cursor.close()
 
-    def iter_review(self) -> Iterator[ReviewItem]:
+    def iter_review(self, selection: Selection = ALL) -> Iterator[ReviewItem]:
         """Units a person should look at (flagged by checks via `needs_review`, or failed), by id, streamed."""
+        where, params = "needs_review = 1 OR status = 'failed'", ()
+        if selection != ALL:
+            scope, params = selection.results()
+            where = f"({where}) AND {scope}"
         cursor = self._conn.execute(
-            "SELECT id, status, source, error, check_failures_json FROM items "
-            "WHERE needs_review = 1 OR status = 'failed' ORDER BY id"
+            f"SELECT id, status, source, error, check_failures_json FROM items WHERE {where} ORDER BY id", params
         )
         try:
             while rows := cursor.fetchmany(_SQL_BATCH):
@@ -392,6 +512,99 @@ class ManifestStore:
                     yield ReviewItem(r[0], r[1], sources, r[3], json.loads(r[4]) if r[4] else [])
         finally:
             cursor.close()
+
+    def iter_removed(self, selection: Selection) -> Iterator[RemovedItem]:
+        """Units of a delivery that left the pile since the client got them, by id, streamed."""
+        where, params = selection.removed()
+        cursor = self._conn.execute(
+            f"SELECT id, source, error, updated_at FROM items WHERE {where} ORDER BY id", params
+        )
+        try:
+            while rows := cursor.fetchmany(_SQL_BATCH):
+                for r in rows:
+                    sources = tuple(Path(x) for x in json.loads(r[1]))
+                    yield RemovedItem(r[0], sources, r[2] or "skipped", r[3])
+        finally:
+            cursor.close()
+
+    # --- deliveries (`export --new`) ----------------------------------------------------------------------
+
+    def undelivered(self) -> tuple[int, int]:
+        """(results, removed units) waiting for the next delivery."""
+        row = self._conn.execute(
+            f"""
+            SELECT COALESCE(SUM({_PENDING_RESULT}), 0), COALESCE(SUM({_PENDING_REMOVED}), 0)
+            FROM items WHERE to_deliver = 1
+            """
+        ).fetchone()
+        return int(row[0]), int(row[1])
+
+    @contextmanager
+    def delivery(self, formats: Iterable[str]) -> Iterator[DeliveryDraft | None]:
+        """One delivery as one transaction: yields what it carries (None if nothing), the caller writes the files
+        from `Selection(pending=True)`, and on a normal exit the units are marked delivered and the delivery
+        recorded. Any exception rolls it all back, so a failed export can simply be repeated.
+
+        The files are read in the same transaction as the marks are written. If a run wrote to the manifest
+        meanwhile, SQLite refuses the marks (the snapshot is stale) and nothing is recorded: no unit is marked
+        delivered without being in the files.
+        """
+        if self._conn.in_transaction:
+            raise ManifestError("a delivery cannot start inside another manifest transaction")
+        self._conn.execute("BEGIN")
+        try:
+            units, removed = self.undelivered()
+            if not (units or removed):
+                yield None
+                self._conn.rollback()
+                return
+            last = self._conn.execute("SELECT COALESCE(MAX(delivery_id), 0) FROM deliveries").fetchone()[0]
+            draft = DeliveryDraft(last + 1, _now(), units, removed)
+            yield draft
+            try:
+                self._conn.execute(
+                    "INSERT INTO deliveries (delivery_id, created_at, formats, units, removed) VALUES (?, ?, ?, ?, ?)",
+                    (draft.id, draft.created_at, json.dumps(list(formats)), units, removed),
+                )
+                self._conn.execute(
+                    f"""
+                    UPDATE items SET delivered_in = ?, to_deliver = 0
+                    WHERE ({_PENDING_RESULT}) OR ({_PENDING_REMOVED})
+                    """,
+                    (draft.id,),
+                )
+                self._conn.commit()
+            except sqlite3.OperationalError as e:  # stale snapshot or lock: a run wrote meanwhile
+                raise ManifestError(
+                    f"the manifest changed while exporting (is a run going?), nothing was marked delivered: {e}"
+                ) from e
+        except BaseException:
+            if self._conn.in_transaction:
+                self._conn.rollback()
+            raise
+
+    def get_delivery(self, delivery_id: int) -> DeliveryRecord | None:
+        row = self._conn.execute(
+            "SELECT delivery_id, created_at, formats, units, removed FROM deliveries WHERE delivery_id = ?",
+            (delivery_id,),
+        ).fetchone()
+        return None if row is None else _delivery_record(row)
+
+    def last_delivery(self) -> DeliveryRecord | None:
+        row = self._conn.execute(
+            "SELECT delivery_id, created_at, formats, units, removed FROM deliveries "
+            "ORDER BY delivery_id DESC LIMIT 1"
+        ).fetchone()
+        return None if row is None else _delivery_record(row)
+
+    def last_run(self) -> RunRecord | None:
+        row = self._conn.execute(
+            """
+            SELECT run_id, mode, started_at, finished_at, done, failed, needs_review, input_tokens, output_tokens
+            FROM runs ORDER BY run_id DESC LIMIT 1
+            """
+        ).fetchone()
+        return None if row is None else RunRecord(*row)
 
     def files_per_unit(self, *, run_mode: str) -> tuple[float, int] | None:
         """Average and largest number of files per processed unit of one kind of run, or None if there is none."""
@@ -452,7 +665,7 @@ class ScanWriter:
 
     def missing(self, ids: Iterable[str]) -> None:
         self._conn.executemany(
-            "UPDATE items SET status = 'skipped', error = ?, updated_at = ? WHERE id = ?",
+            f"UPDATE items SET {_GONE_TO_DELIVER}, status = 'skipped', error = ?, updated_at = ? WHERE id = ?",
             ((MISSING_REASON, self._now, i) for i in ids),
         )
 
@@ -493,7 +706,7 @@ class ScanWriter:
                 size = excluded.size, mtime_ns = excluded.mtime_ns, status = 'pending', attempts = 0,
                 result_json = NULL, error = NULL, check_failures_json = NULL, needs_review = 0,
                 input_tokens = 0, output_tokens = 0, run_id = NULL, run_mode = NULL,
-                config_hash = NULL, batch_id = NULL, updated_at = excluded.updated_at
+                config_hash = NULL, batch_id = NULL, to_deliver = 0, updated_at = excluded.updated_at
             """,
             ((r.id, _sources(r), r.kind, r.content_hash, r.size, r.mtime_ns, now) for r in self._fresh),
         )
@@ -502,10 +715,11 @@ class ScanWriter:
             ((_sources(r), r.size, r.mtime_ns, now, r.id) for r in self._touched),
         )
         self._conn.executemany(
-            """
+            f"""
             INSERT INTO items (id, source, kind, size, mtime_ns, status, error, updated_at)
             VALUES (?, ?, ?, ?, ?, 'skipped', ?, ?)
             ON CONFLICT(id) DO UPDATE SET
+                {_GONE_TO_DELIVER},
                 source = excluded.source, kind = excluded.kind, size = excluded.size,
                 mtime_ns = excluded.mtime_ns, status = 'skipped', error = excluded.error,
                 updated_at = excluded.updated_at
@@ -533,6 +747,10 @@ def _item_row(row: tuple) -> ItemRow:
         config_hash=row[11],
         duplicate_of=row[12],
     )
+
+
+def _delivery_record(row: tuple) -> DeliveryRecord:
+    return DeliveryRecord(row[0], row[1], tuple(json.loads(row[2])), row[3], row[4])
 
 
 def _sources(r: ScanRow) -> str:

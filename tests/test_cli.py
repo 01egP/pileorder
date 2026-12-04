@@ -40,7 +40,7 @@ def test_missing_config_file(tmp_path):
 def test_planned_command_names_its_milestone():
     result = runner.invoke(app, ["init"])
     assert result.exit_code == 3
-    assert "planned for M3" in result.output
+    assert "planned for version 0.3" in result.output
 
 
 def test_not_included_lists_planned_features():
@@ -48,5 +48,5 @@ def test_not_included_lists_planned_features():
     assert result.exit_code == 0
     for text in ("Batch API mode", "HTML report"):
         assert text in result.output
-    for text in ("spreadsheet rows", "review sheet", "database export"):  # built in M2
+    for text in ("spreadsheet rows", "review sheet", "database export"):  # built already
         assert text not in result.output

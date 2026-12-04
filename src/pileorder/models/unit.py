@@ -12,7 +12,7 @@ class UnitStatus(str, Enum):
     DONE = "done"
     FAILED = "failed"
     SKIPPED = "skipped"
-    SUBMITTED = "submitted"  # reserved for Batch mode (M4)
+    SUBMITTED = "submitted"  # reserved for a planned Batch mode
 
 
 @dataclass(frozen=True)

@@ -16,7 +16,7 @@ class ConfigError(PileorderError):
 
 
 class NotYetAvailable(PileorderError):
-    """A planned feature was requested before the milestone that delivers it."""
+    """A planned feature was requested before the version that delivers it."""
 
     exit_code = 3
 

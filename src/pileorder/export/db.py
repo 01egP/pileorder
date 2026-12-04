@@ -28,7 +28,7 @@ from urllib.parse import urlsplit
 
 from pileorder.errors import ConfigError, ExportError
 from pileorder.export.rows import columns, export_rows
-from pileorder.manifest import ManifestStore
+from pileorder.manifest import ALL, ManifestStore, Selection
 from pileorder.models import DbSpec, FieldType, JobSpec
 
 _BACKOFF_SECONDS = (0.5, 1.0, 2.0, 4.0)
@@ -67,15 +67,24 @@ class DbExporter:
     def __init__(self, *, sleep: Callable[[float], None] = time.sleep) -> None:
         self._sleep = sleep
 
-    def export(self, store: ManifestStore, spec: JobSpec) -> str:
+    def export(
+        self, store: ManifestStore, spec: JobSpec, *, out_dir: Path | None = None, selection: Selection = ALL
+    ) -> str:
         db, url, backend = _target(spec)
         mapping = _mapping(spec, db)
         types = _types(spec)
-        rows = (_values(r, mapping) for r in export_rows(store, spec) if r["status"] == "done")
+        failed = 0
+
+        def done_rows() -> Iterator[tuple[Any, ...]]:
+            nonlocal failed
+            for r in export_rows(store, spec, selection):
+                if r["status"] == "done":
+                    yield _values(r, mapping)
+                else:
+                    failed += 1
 
         writer = _BatchWriter(backend, url, db, mapping, types, self._sleep)
-        written = writer.write(rows)
-        failed = store.stats().get("failed", 0)
+        written = writer.write(done_rows())
         note = f" ({failed} failed units left out, see review.csv)" if failed else ""
         return f"{written} rows to table {db.table} in {backend.display(url)}{note}"
 
