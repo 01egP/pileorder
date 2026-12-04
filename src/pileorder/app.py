@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -21,12 +22,20 @@ from pileorder.engine import (
 )
 from pileorder.engine.prompt import build_system_prompt
 from pileorder.env import env_files, load_env_file
-from pileorder.errors import ConfigChanged
+from pileorder.errors import ConfigChanged, ExportError
 from pileorder.export import EXPORTERS
 from pileorder.export.db import check_db_target
-from pileorder.interfaces import InputAdapter, ModelProvider
+from pileorder.export.delivery import (
+    Delivered,
+    deliveries_root,
+    folder_name,
+    in_final_folder,
+    temporary_folder,
+    write_removed,
+)
+from pileorder.interfaces import Exporter, InputAdapter, ModelProvider
 from pileorder.job import JobCompiler
-from pileorder.manifest import ManifestStore
+from pileorder.manifest import DeliveryRecord, ManifestStore, RunRecord, Selection
 from pileorder.models import JobSpec, Money, RunPlan, RunResult, ScanReport, Usage
 from pileorder.providers import PROVIDERS, DryRunProvider, create_provider
 from pileorder.providers.tokens import estimate_note, schema_tokens, text_tokens
@@ -159,11 +168,84 @@ class Pipeline:
 
     def export(self, formats: Sequence[str] | None = None) -> list[Path | str]:
         """Write result files from the manifest. Never calls the model; can be repeated any time."""
-        formats = list(dict.fromkeys(formats or self.spec.output.formats))
-        exporters = [EXPORTERS.create(f) for f in formats]  # fail on a bad format before writing anything
-        if "db" in formats:
-            check_db_target(self.spec)  # settings, URL and driver, also before writing anything
+        _, exporters = self._exporters(formats)
         return [e.export(self.store, self.spec) for e in exporters]
+
+    def deliver(self, formats: Sequence[str] | None = None) -> Delivered | None:
+        """`export --new`: what changed since the last delivery, into a new folder. None if nothing changed.
+
+        The units are marked delivered only once every file is written: a failed delivery is simply
+        repeated, and a unit is never marked without being in the files.
+        """
+        names, exporters = self._exporters(formats)
+        root = deliveries_root(self.spec)
+        written: Path | None = None  # only a folder this call wrote may be removed on failure
+        try:
+            with self.store.delivery(names) as draft:
+                if draft is None:
+                    return None
+                final = root / folder_name(draft.id, draft.created_at)
+                if final.exists():
+                    raise ExportError(
+                        f"{final} already exists (was the manifest reset?); move it away and export again"
+                    )
+                outputs = self._write_delivery(final, exporters, Selection(pending=True))
+                written = final
+            return Delivered(draft.id, final, outputs, draft.units, draft.removed)
+        except BaseException:
+            if written is not None:
+                shutil.rmtree(written)  # written, but the manifest refused the marks: nothing was delivered
+            raise
+
+    def redeliver(self, delivery_id: int, formats: Sequence[str] | None = None) -> Delivered:
+        """`export --delivery N`: write delivery N's folder again (if it was lost). Changes nothing in the manifest.
+
+        Units sent again in a later delivery, or changed since, belong to that one and are not in the rebuild.
+        """
+        record = self.store.get_delivery(delivery_id)
+        if record is None:
+            last = self.store.last_delivery()
+            hint = f"the last one is {last.id}" if last else "there are none yet (pileorder export --new)"
+            raise ExportError(f"no delivery {delivery_id}: {hint}")
+        names, exporters = self._exporters(formats or record.formats)
+        final = deliveries_root(self.spec) / folder_name(record.id, record.created_at)
+        if final.exists():
+            raise ExportError(f"{final} exists; delete it to write delivery {record.id} again")
+        outputs = self._write_delivery(final, exporters, Selection(delivery=record.id))
+        return Delivered(record.id, final, outputs, record.units, record.removed, rebuilt=True)
+
+    def _write_delivery(self, final: Path, exporters: list[Exporter], selection: Selection) -> tuple[Path | str, ...]:
+        tmp = temporary_folder(final)
+        try:
+            outputs = [e.export(self.store, self.spec, out_dir=tmp, selection=selection) for e in exporters]
+            removed = write_removed(self.store, self.spec, tmp, selection)
+            if removed is not None:
+                outputs.append(removed)
+            tmp.rename(final)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        return tuple(in_final_folder(o, tmp, final) for o in outputs)
+
+    def _exporters(self, formats: Sequence[str] | None) -> tuple[list[str], list[Exporter]]:
+        names = list(dict.fromkeys(formats or self.spec.output.formats))
+        exporters = [EXPORTERS.create(f) for f in names]  # fail on a bad format before writing anything
+        if "db" in names:
+            check_db_target(self.spec)  # settings, URL and driver, also before writing anything
+        return names, exporters
+
+    def undelivered(self) -> tuple[int, int]:
+        """(results, removed units) waiting for the next `export --new`."""
+        return self.store.undelivered()
+
+    def last_delivery(self) -> DeliveryRecord | None:
+        return self.store.last_delivery()
+
+    def last_run(self) -> tuple[RunRecord, Money | None] | None:
+        """The latest run (sample or full) and its cost, retries included."""
+        run = self.store.last_run()
+        if run is None:
+            return None
+        return run, self.costs.cost(Usage(run.input_tokens, run.output_tokens))
 
     def status(self) -> dict[str, int]:
         return self.store.stats()

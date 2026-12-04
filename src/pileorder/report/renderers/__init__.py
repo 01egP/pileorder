@@ -1,4 +1,4 @@
-"""Report renderers: markdown (M1); HTML with thumbnails is planned."""
+"""Report renderers: markdown; HTML with thumbnails is planned."""
 
 from pileorder.report.renderers.markdown import MarkdownRenderer
 

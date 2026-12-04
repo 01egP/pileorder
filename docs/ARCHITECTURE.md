@@ -1,13 +1,14 @@
 # pileorder: architecture
 
-How the tool is shaped: layers, sockets, stages and where planned features plug in. Milestones: M1 is the
-first public version (images → CSV / JSON); M2 adds grouped photos, PDFs, spreadsheet rows, a review sheet
-and a database writer; later milestones add client hand-off (M3) and a Batch API mode (M4).
+How the tool is shaped: layers, sockets, stages and where planned features plug in. Version 0.1 is the
+first public version (images → CSV / JSON); 0.2 adds grouped photos, PDFs, spreadsheet rows, a review sheet
+and a database writer; 0.3 adds client hand-off (deliveries of what changed, `init`, config reference); a Batch
+API mode comes later.
 
-> **Status (M1 and M2 built, version 0.2).** This document describes the whole design; what later milestones
-> add is marked with the milestone.
+> **Status (version 0.2 built, 0.3 in progress).** This document describes the whole design; what later
+> versions add is marked with the version.
 >
-> - **Built (M1):** core types (`models/`, `interfaces.py`, `errors.py`), plug registries with planned stubs
+> - **Built (0.1):** core types (`models/`, `interfaces.py`, `errors.py`), plug registries with planned stubs
 >   (`plugins.py`), config compiler, response schema and price resolution (`job/`), SQLite manifest
 >   (`manifest/`), images adapter, `Scanner`; the run engine: `RunPlanner`, `Orchestrator`, `ChunkWorker` with
 >   its seven actions, `RetryPolicy` with shrinking retry rounds; providers `openai`, `dry-run`, `fake`; field
@@ -15,17 +16,19 @@ and a database writer; later milestones add client hand-off (M3) and a Batch API
 >   projection (`report/`); `Pipeline` facade; CLI `scan`, `sample`, `run`, `status`, `export`, `not-included`;
 >   the demo on a public dataset (`examples/clothing/`) and the 10⁵-unit scale test (`tests/test_scale.py`,
 >   `pytest -m slow`).
-> - **Built (M2):** grouped units (`group_by: folder / regex`, `max_images_per_unit`), the path as a hint
+> - **Built (0.2):** grouped units (`group_by: folder / regex`, `max_images_per_unit`), the path as a hint
 >   (`path_hint`) and fields taken from the path (`path_fields`); PDF documents (`adapters/pdf.py`, 10-page split);
 >   spreadsheet rows with image links (`adapters/csv_rows.py`); the review sheet (`export/review.py`); the
 >   database writer for SQLite and Postgres (`export/db.py`).
-> - **Planned for later milestones:** run `pileorder not-included`.
+> - **Built (0.3, so far):** deliveries of only what changed (`export --new`, `export/delivery.py`), manifest
+>   schema 2.
+> - **Planned for later versions:** run `pileorder not-included`.
 
 ## 0. Idea: frame first, clay second, face last
 
-M1 builds the **whole frame** of the tool (every layer, every socket, every stage of the pipeline) but fills
+The first version builds the **whole frame** of the tool (every layer, every socket, every stage of the pipeline) but fills
 only what a small first job needs. Every future feature already has a **named place** in the frame (a registered
-plug that says "planned for M2"), so adding it later means filling a slot, not reshaping the body.
+plug that says "planned for version 0.2"), so adding it later means filling a slot, not reshaping the body.
 
 ## 1. Design principles
 
@@ -45,7 +48,7 @@ plug that says "planned for M2"), so adding it later means filling a slot, not r
 6. **A worker is a workflow of actions.** Processing a chunk is an ordered list of small `ChunkAction`s
    sharing a `ChunkContext`. A new per-chunk step = one new action in the list.
 7. **Registries + factories for plugs.** `register(kind, cls)` per socket; the config names the kind.
-   Planned plugs are registered as **stubs** that fail fast with the milestone they arrive in.
+   Planned plugs are registered as **stubs** that fail fast with the version they arrive in.
 8. **Optional features are no-ops when their config is absent.** A job that doesn't use a feature pays
    nothing and behaves as before.
 9. **Results are typed and summarise themselves.** `ChunkOutcome`, `RunResult` etc. are dataclasses with
@@ -78,7 +81,7 @@ graph TD
     REP --> MAN
     REP --> COST[CostEstimator + PriceTable]
 ```
-`*` = registered stub in M1, filled later.
+`*` = registered stub in 0.1, filled later.
 
 Layers (imports only go downward):
 
@@ -96,7 +99,7 @@ Layers (imports only go downward):
 |---|---|
 | `JobSpec` | compiled job: `InputSpec`, `ModelSpec`, `BatchingSpec`, `FieldSpec[]`, `OutputSpec`, `instructions`, `examples`, built `response_schema`, `semantic_hash` |
 | `FieldSpec` | name, type, required, limits (`max_words`, `max_items`, regex), `EnumSpec` (values, `escape_value`, `in_schema: bool`) |
-| `Unit` | one thing → one result row: `id`, `sources` (one file, or several for a grouped unit, M2), `kind`, `content_hash`, `duplicate_of` |
+| `Unit` | one thing → one result row: `id`, `sources` (one file, or several for a grouped unit, 0.2), `kind`, `content_hash`, `duplicate_of` |
 | `UnitPayload` | what goes to the model for a unit: list of `Part`s (`TextPart`, `ImagePart(bytes, mime)`), provider-agnostic; a grouped unit is several `ImagePart`s, a path hint is one more `TextPart` |
 | `ChunkRequest` | `chunk_id`, units with short ids `u1..uN`, payloads, static prefix (system prompt + schema) |
 | `ProviderResponse` | raw items, `Usage` (input/output tokens), refusal / finish reason, latency |
@@ -107,7 +110,7 @@ Layers (imports only go downward):
 | `CheckFailure` | field, value, reason, suggestion |
 | `Usage`, `Money` | tokens; cost with currency and price-table date |
 
-Unit status in the manifest: `pending → done | failed | skipped` (+ `submitted` reserved for Batch mode, M4).
+Unit status in the manifest: `pending → done | failed | skipped` (+ `submitted` reserved for a planned Batch mode).
 `in_flight` is **not** persisted: a crash leaves units `pending`.
 
 ## 4. Sockets (`interfaces.py`)
@@ -152,11 +155,11 @@ ChunkAction       name: str
   stubs that raise `NotYetAvailable(feature, milestone)` (§8).
 
 ### `adapters/`
-- `images.py` (M1): recursive scan, extensions, size guard, hash; `load()` resizes to `image_max_side`.
+- `images.py` (0.1): recursive scan, extensions, size guard, hash; `load()` resizes to `image_max_side`.
   `scan()` yields `size` and `mtime_ns` with each entry; the Scanner rehashes only entries whose
   `(size, mtime_ns)` differ from the manifest. `load()` is CPU-bound and is called via `asyncio.to_thread`.
-- `pdf.py` (M2, `pypdfium2`, Apache/BSD; not PyMuPDF, AGPL): one document = one unit; a document over
-  10 pages is split into 10-page units whose id carries the range: `a.pdf#p11-20` (ADR-011: the range lives in
+- `pdf.py` (0.2, `pypdfium2`, Apache/BSD; not PyMuPDF, AGPL): one document = one unit; a document over
+  10 pages is split into 10-page units whose id carries the range: `a.pdf#p11-20` (the range lives in
   the id, so `Unit`, the manifest and the planner stay as they are; a document of up to 10 pages keeps the plain
   path). `content_hash` of a part = sha256 of the file hash plus the range, so the parts of one document are never
   duplicates of each other, while copies of a document still are, part by part. `scan()` opens each file to count
@@ -169,7 +172,7 @@ ChunkAction       name: str
   The manifest counts one file per unit, so the planner's image cap cannot see page images: for `auto` / `image`
   the compiler lowers `chunk_size` to `max_images_per_request // 10` (at least 1): a rule in the compiler
   instead of an image count in the core.
-- `csv_rows.py` (M2): one spreadsheet row = one unit; `input.path` is the CSV file, the id is the row's value in
+- `csv_rows.py` (0.2): one spreadsheet row = one unit; `input.path` is the CSV file, the id is the row's value in
   `csv.id_column` (stripped). File-only options (`extensions`, `group_by`, `path_hint`, `path_fields`) are
   refused for it in the config. `scan()` streams the file once; each row's `content_hash` is sha256 of the columns
   sent, with their names (`text_columns` non-empty cells + the image URL), taken during that pass and carried on
@@ -190,7 +193,7 @@ ChunkAction       name: str
   renamed): one fetch per URL per job; failures are not cached. A failed download raises `UnreadableInput`, so
   only that row fails, with the reason in the manifest (`cannot load: image URL: HTTP 404`); `run --retry-failed`
   tries again. A dry run downloads too: the image size drives its token estimate.
-- Grouping (M2) is built **inside** `images.py`: `scan()` yields one `ScanEntry` per unit with several
+- Grouping (0.2) is built **inside** `images.py`: `scan()` yields one `ScanEntry` per unit with several
   `sources`: `none` (one file = one unit), `folder` (a folder's own files; files at the root are skipped),
   `regex` (named group `key` on the file name, across folders; names that don't match are skipped; holds the
   matching paths until the walk ends, the one scan mode whose memory grows with the pile). Members in
@@ -199,7 +202,7 @@ ChunkAction       name: str
   name, size and mtime; `content_hash` = hash of the sorted member hashes (a one-photo group = that photo).
   The planned separate `UnitGrouper` socket was not needed: PDF pages are split, not grouped, and CSV rows
   carry their own id. Extract it if a second adapter ever groups files.
-- Path settings (M2) live in the engine, not in an adapter (`engine/paths.py`), so every adapter gets them:
+- Path settings (0.2) live in the engine, not in an adapter (`engine/paths.py`), so every adapter gets them:
   a unit's path is its first file relative to `input.path`. `LoadPayloads` adds `TextPart("Path: …")` before
   the unit's content; the `FillPathFields` action fills `path_fields` after validation, before checks; the
   compiler leaves such fields out of the response schema and the prompt (`JobSpec.model_fields`). When either
@@ -213,6 +216,15 @@ ChunkAction       name: str
 - `schema.sql` + a `schema_version` table (simple forward migrations; Batch mode will need columns).
   `items` also stores `size`, `mtime_ns` (scan cache). Indexes from day one: `status`, `content_hash`,
   `duplicate_of`, `run_id` (see §12).
+- Schema 2 (0.3): deliveries. `items.to_deliver` is 1 while a unit has news for the client (a new full-run
+  result, or it left the pile after the client got it), `items.delivered_in` is the last delivery that sent it
+  (never cleared, so a removal can be reported after a change); a `deliveries` table numbers them. Every write
+  that changes a result sets or clears `to_deliver` (`commit_chunk`, `copy_to_duplicates`, `reset_sample`, the
+  scan upserts, `missing`). A version 1 manifest is upgraded on open in one transaction; its processed units
+  count as not delivered.
+- `delivery(formats)`: one delivery as one transaction. The exporters read `Selection(pending=True)` in it, then
+  the units are marked and the delivery recorded; a run that wrote meanwhile makes SQLite refuse the marks
+  (stale snapshot), so a unit is never marked delivered without being in the files.
 - `scan_writer()` writes scan rows in batches of 2,000 (`executemany`) inside one transaction: never one
   transaction per unit, and never every row held in memory until the end.
 - `copy_to_duplicates` joins through the primary key (`+c.status` keeps SQLite off the `status` index, which
@@ -242,7 +254,7 @@ ChunkAction       name: str
   5. `ValidateSchema`: per item, against `JobSpec.response_schema`
   6. `RunChecks`: `FieldCheck`s → `check_failures`, `needs_review`
   7. `SplitUsage`: tokens per unit
-  Steps 1-2 are "before the call", 4-7 "after the call"; Batch mode (M4) reuses both halves around
+  Steps 1-2 are "before the call", 4-7 "after the call"; a planned Batch mode would reuse both halves around
   submit / ingest.
 - `RetryPolicy`: `decide(outcome, attempts) -> requeue[unit_ids], give_up[unit_id → reason]`.
   Requeues only missing / invalid units until `max_attempts`; units that cannot be loaded give up at once.
@@ -254,7 +266,7 @@ ChunkAction       name: str
   a non-transient provider error (bad key, unknown model) → the run stops, units stay `pending`.
 
 ### `providers/`
-- `openai_chat.py` (M1): `AsyncOpenAI` Chat Completions, strict `response_format` (JSON Schema), images inline
+- `openai_chat.py` (0.1): `AsyncOpenAI` Chat Completions, strict `response_format` (JSON Schema), images inline
   as base64 data URLs, SDK retries honouring `retry-after` (5 by default). Refusal, empty / cut-off /
   unparseable content → `ProviderResponse` with the reason (never raises for one bad answer). SDK errors still
   failing after retries: bad key, no access, unknown model, no quota left → `ProviderError(transient=False)`
@@ -267,12 +279,12 @@ ChunkAction       name: str
   the repository root serves every job in it), then the working directory. Outside a git repository only the
   config's folder (no walk up to a home folder's `.env`).
 - Every provider factory takes the job's `ModelSpec` (`providers.create_provider`).
-- `dry_run.py` (M1): builds the request, estimates tokens, returns nothing. `--dry-run` = this provider.
+- `dry_run.py` (0.1): builds the request, estimates tokens, returns nothing. `--dry-run` = this provider.
   `tokens.py` counts images per model: 32-px patches × model multiplier (newer models) or 512-px tiles
   (older ones), from OpenAI's guide or measured on live runs; unknown models get the highest multiplier and a
   "rough" note. Output is sized from the field limits.
-- `fake.py` (M1, used by tests and the demo-without-key): scripted responses with missing ids, junk JSON, 429.
-- `anthropic.py` (stub), batch mode (stub → M4).
+- `fake.py` (0.1, used by tests and the demo-without-key): scripted responses with missing ids, junk JSON, 429.
+- `anthropic.py` (stub), batch mode (stub, later).
 
 ### `checks/`
 - `required` (present and non-empty), `type` (formats the schema cannot express: a real `YYYY-MM-DD` date, a
@@ -289,19 +301,19 @@ ChunkAction       name: str
   `run` would still process, time from the sample's measured throughput; share of input tokens spent on the
   shared system prompt + schema.
 - `ReportBuilder`: collects `ReportData` from the manifest (sample rows streamed, table cut at 100 rows).
-- Renderers: `md` → `report.md` in `output.dir` (M1), `html` with thumbnails (stub → M1.5).
+- Renderers: `md` → `report.md` in `output.dir` (0.1), `html` with thumbnails (stub, later).
 
 ### `export/`
-- `csv` (lists joined with `; `, `needs_review` column), `json` / `jsonl` (M1). All exporters stream rows
+- `csv` (lists joined with `; `, `needs_review` column), `json` / `jsonl` (0.1). All exporters stream rows
   from a manifest cursor (`json` writes the array incrementally), so memory stays flat in N. One row per
   processed unit (done and failed, duplicates included, by id): `id`, `status`, the fields, `needs_review`,
   `review_reasons`, `error`. Files are written under a temporary name and renamed, so an interrupted export
   never leaves a half file. `results.<ext>` in `output.dir`.
-- `review` (M2, `review.py`) writes `review.csv` with `id, source, field, value, reason, suggestion`, one line per failed
+- `review` (0.2, `review.py`) writes `review.csv` with `id, source, field, value, reason, suggestion`, one line per failed
   check and one per failed unit (empty field, `failed: <error>`), by id; streamed from
   `ManifestStore.iter_review()` (`needs_review = 1 OR status = 'failed'`). `source` is relative to `input.path`
   (the file name for a CSV input). The suggestion is a hint, never applied.
-- `db` (M2, `db.py`, ADR-014): done units upserted by id into a SQLite (stdlib `sqlite3`) or Postgres (optional
+- `db` (0.2, `db.py`): done units upserted by id into a SQLite (stdlib `sqlite3`) or Postgres (optional
   `psycopg` 3, extra `pileorder[postgres]`) table; no ORM. The URL comes from `output.db.url_env`
   (`PILEORDER_DB_URL` by default, `.env` read first); a literal `output.db.url` is allowed only without a password
   (the config is validated for it), and a relative SQLite path is resolved against the config. The table is
@@ -313,14 +325,18 @@ ChunkAction       name: str
   with backoff, up to `max_attempts`. Export is its own stage after the run, so a slow or locked database never
   holds a model slot. The target is checked (settings, URL, driver) before any export file is written. Returns a
   line such as `48 rows to table catalog in sqlite:///…`.
+- Every exporter takes `out_dir` and a `Selection` (default: everything). `delivery.py` (0.3):
+  `export --new` writes the pending units into `output.dir/deliveries/NNN-date/` (a temporary folder renamed at
+  the end; an existing folder is never overwritten), plus `removed.csv` (`id, source, reason, since`) when units
+  the client has left the pile; `export --delivery N` writes a lost folder again from `delivered_in = N`.
 
 ### `app.py`: `Pipeline` facade (composition root)
 `Pipeline.from_config(path)` → compiles `JobSpec`, opens the manifest, picks plugs from registries.
 Methods: `scan()`, `sample(n, seed)`, `run(retry_failed, limit)`, `status()`, `export(formats)`,
-`report()`. The CLI calls only these.
+`deliver(formats)`, `redeliver(n)`, `last_run()`, `undelivered()`, `report()`. The CLI calls only these.
 
 ### `cli.py`
-`scan`, `sample`, `run`, `status`, `export` (M1); `init` (stub → M3); `eval` (planned, see §7).
+`scan`, `sample`, `run`, `status`, `export` (0.1); `init` (stub → 0.3); `eval` (planned, see §7).
 Maps `PileorderError`s to clean messages and exit codes; never prints a traceback for user errors.
 
 ### `errors.py`
@@ -349,24 +365,24 @@ but not `output`, `concurrency`, input paths.
 
 | Feature | Plugs into | Milestone |
 |---|---|---|
-| PDF documents, 10-page split | `adapters/pdf.py` | M2 ✓ |
-| Spreadsheet rows, image links | `adapters/csv_rows.py` | M2 ✓ |
-| Several photos per unit (group by folder / regex) | `adapters/images.py` + planner image cap per request | M2 ✓ |
-| Path as a hint; fields taken from the path | `engine/paths.py` + compiler (schema without path fields) | M2 ✓ |
-| Review sheet | `export/review.py` (data already in manifest since M1) | M2 ✓ |
-| Database writer (SQLite, Postgres) | `export/db.py` | M2 ✓ |
-| HTML report with thumbnails | `report/renderers/html.py` | M1.5 |
-| `init` scaffold | `cli` + `app.init()` + packaged example | M3 |
-| Re-run on new files | already works: `scan` + `run` take only `pending` | M1 (documented in M3) |
-| Poison-unit isolation (halving) | `RetryPolicy` retry rounds | M1 (built) |
+| PDF documents, 10-page split | `adapters/pdf.py` | 0.2 ✓ |
+| Spreadsheet rows, image links | `adapters/csv_rows.py` | 0.2 ✓ |
+| Several photos per unit (group by folder / regex) | `adapters/images.py` + planner image cap per request | 0.2 ✓ |
+| Path as a hint; fields taken from the path | `engine/paths.py` + compiler (schema without path fields) | 0.2 ✓ |
+| Review sheet | `export/review.py` (data already in manifest since 0.1) | 0.2 ✓ |
+| Database writer (SQLite, Postgres) | `export/db.py` | 0.2 ✓ |
+| HTML report with thumbnails | `report/renderers/html.py` | later |
+| `init` scaffold | `cli` + `app.init()` + packaged example | 0.3 |
+| Re-run on new files | `scan` + `run` take only `pending` (0.1); `export --new`, `removed.csv` (0.3) | 0.3 ✓ |
+| Poison-unit isolation (halving) | `RetryPolicy` retry rounds | 0.1 (built) |
 | Accuracy vs gold file (`eval`) | `report/eval.py` + CLI command | optional, strong for README |
-| Second provider | `providers/anthropic.py` | after M3 |
-| Batch API (half price) | `providers/batch` + `BatchOrchestrator` reusing worker halves; status `submitted` | M4 |
+| Second provider | `providers/anthropic.py` | after 0.3 |
+| Batch API (half price) | `providers/batch` + `BatchOrchestrator` reusing worker halves; status `submitted` | later |
 
 ## 8. Stub convention
 
 A planned plug is **registered** and raises `NotYetAvailable(feature, milestone)` on use. The CLI prints:
-`` `pileorder init` scaffold is planned for M3; not available in this version. `` The README "Not included yet" list is
+`` `pileorder init` scaffold is planned for version 0.3; not available in this version. `` The README "Not included yet" list is
 generated from the same registry, so claims never run ahead of code.
 
 Registries are `plugins.Registry` instances, one per socket (`ADAPTERS`, `PROVIDERS`, `EXPORTERS`,
@@ -391,7 +407,7 @@ pileorder/
   README.md  LICENSE (MIT)  .env.example  docker-compose.yml (Postgres for the db tests)
 ```
 
-## 10. M1 cut: "the clay" (minimum for the first public version)
+## 10. First version cut: "the clay" (minimum for the first public version)
 
 **Built:** config compiler + schema builder (types: string, integer, number, boolean, date, enum,
 list[string]); images adapter; manifest; planner; async orchestrator with one semaphore; chunk worker with
@@ -411,7 +427,7 @@ killing `run` mid-way and re-running processes nothing twice; tests green withou
 1. asyncio (one semaphore) instead of a thread pool.
 2. Enum strategy: short list in schema + escape value; long list as string + local check (threshold in config).
 3. `sample` resets freely; the config-hash guard applies only to `run`.
-4. M1 cut above (what is built vs stubbed).
+4. First version cut above (what is built vs stubbed).
 5. This design note lives in the repository as `docs/ARCHITECTURE.md`.
 
 ## 12. Scale & complexity
@@ -424,7 +440,7 @@ A long enum list in the instructions costs O(E) tokens **per request**; prompt c
 amortise it; the sample report shows the prefix share so the client sees where the price comes from.
 
 **Local code must stay linear in N and flat in memory.** Per chunk: matching, validation, checks, usage
-split: O(C·F). Rules that keep it so (all in M1):
+split: O(C·F). Rules that keep it so (all in 0.1):
 
 | # | Rule | Prevents |
 |---|---|---|

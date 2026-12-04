@@ -102,7 +102,8 @@ The dry-run estimate for this job was 23,429 input tokens before any call; the r
 - **Checks** on every answer: required fields, dates, values from your list (with the closest value suggested,
   never silently replaced), word, item and length limits, regex. A unit that fails a check is kept and marked
   `needs_review`.
-- `pileorder status` shows unit counts by status and what has been spent so far.
+- `pileorder status` shows unit counts by status, what has been spent so far, the last run with its cost, and
+  how many results are not delivered yet.
 - `--dry-run` on `sample` and `run` builds the requests and estimates tokens and cost without an API key.
   Images are counted with each model's documented scheme; an unknown model gets a rough, high estimate.
   The sample measures the real numbers.
@@ -119,6 +120,12 @@ The dry-run estimate for this job was 23,429 input tokens before any call; the r
   the upsert key; columns left out are not written). Rows go in batches of 500, one transaction each, and a batch that hits a dropped connection or a
   lock is retried on a fresh connection. Failed units are never written (an empty upsert would wipe a row you
   already have); they are in the review sheet instead.
+- **Only what changed** (`pileorder export --new`): add files to the input folder, `scan` and `run` process only
+  the new and changed ones, and `export --new` writes just those results into a folder of its own,
+  `out/deliveries/002-2026-12-11/`, in the formats of the config. Units the client already has that left the pile
+  (deleted, or unreadable now) are listed in `removed.csv`; nothing is deleted from a database table. A unit is
+  marked delivered only after every file is written, so a failed export is simply repeated, and
+  `export --delivery 2` writes a lost folder again. The plain `export` still writes the whole current pile.
 
 ```yaml
 output:

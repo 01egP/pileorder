@@ -156,7 +156,7 @@ fields:
 
 
 def test_batch_mode_is_planned(write_config):
-    with pytest.raises(NotYetAvailable, match="M4"):
+    with pytest.raises(NotYetAvailable, match="a later version"):
         compile_text(write_config, BASE_CONFIG + "batching:\n  mode: batch\n")
 
 
