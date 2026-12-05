@@ -7,7 +7,7 @@ Run every command from this folder (or add `-c path/to/job.yaml`).
 3. **Config.** Open `job.yaml`: write the `instructions` for your data and list the `fields` you want back.
    Every key has a comment; the ones starting with `#` are optional. The full reference, with defaults:
    https://github.com/01egP/pileorder/blob/main/docs/CONFIG.md
-4. **Check without spending.** `pileorder scan` finds the units; `pileorder sample --dry-run` builds the requests
+4. **Check without spending.** `pileorder scan` finds the units; `pileorder run --dry-run` builds every request
    and estimates the cost of the whole job, with no API call.
 5. **Try a sample.** `pileorder sample` processes 30 random units and writes `output/report.md` with the measured
    cost and a projection for everything. Edit the config and sample again until the results look right.

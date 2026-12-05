@@ -72,7 +72,7 @@ and git (the job folder's `.gitignore` already leaves it out).
 
 ```bash
 pileorder scan                 # find the files and record them
-pileorder sample --dry-run     # estimate tokens and cost, no API call, no charge
+pileorder run --dry-run        # estimate tokens and cost of the whole job, no API call, no charge
 pileorder sample               # process 30 random items, write output/report.md
 pileorder run                  # process everything that is left
 pileorder export               # write the results to output/
