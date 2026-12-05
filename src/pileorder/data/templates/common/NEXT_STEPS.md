@@ -5,7 +5,8 @@ Run every command from this folder (or add `-c path/to/job.yaml`).
 1. **API key.** Copy `.env.example` to `.env` and set `OPENAI_API_KEY`.
 2. **Input.** __INPUT_STEP__
 3. **Config.** Open `job.yaml`: write the `instructions` for your data and list the `fields` you want back.
-   Every key has a comment; the ones starting with `#` are optional.
+   Every key has a comment; the ones starting with `#` are optional. The full reference, with defaults:
+   https://github.com/01egP/pileorder/blob/main/docs/CONFIG.md
 4. **Check without spending.** `pileorder scan` finds the units; `pileorder sample --dry-run` builds the requests
    and estimates the cost of the whole job, with no API call.
 5. **Try a sample.** `pileorder sample` processes 30 random units and writes `output/report.md` with the measured

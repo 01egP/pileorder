@@ -1,6 +1,7 @@
 # pileorder job: header fields from PDF documents (invoices, receipts, forms), one document per unit.
 # Edit the instructions and fields below, put the PDFs into input/, then: pileorder scan, pileorder sample.
 # Paths are relative to this file. Lines starting with # are comments; uncomment a key to use it.
+# Every key, its default and what it does: https://github.com/01egP/pileorder/blob/main/docs/CONFIG.md
 # Long documents are split into parts of 10 pages (doc.pdf#p1-10, doc.pdf#p11-20...); each part is a unit.
 
 # A name for this job, shown in the report.

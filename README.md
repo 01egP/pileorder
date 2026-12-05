@@ -90,9 +90,10 @@ The dry-run estimate for this job was 23,429 input tokens before any call; the r
 
 **Processing**
 
-- **Job config in YAML**, validated up front with clear errors. Field types: `string`, `integer`, `number`,
-  `boolean`, `date`, `enum`, `list[string]`; enum values inline or from a file. The config compiles into one JSON
-  Schema for strict structured output.
+- **Job config in YAML**, validated up front with clear errors that link to the key's section of the
+  [config reference](https://github.com/01egP/pileorder/blob/main/docs/CONFIG.md). Field types: `string`,
+  `integer`, `number`, `boolean`, `date`, `enum`, `list[string]`; enum values inline or from a file. The config
+  compiles into one JSON Schema for strict structured output.
 - `pileorder sample --n 30` processes a random (seeded) sample and writes `report.md`: results, units that
   need review and why, tokens, **measured cost per unit**, and the projected cost and time for the whole set.
   Edit the config and sample again as often as needed.
@@ -194,7 +195,8 @@ cd my-job                                 # .env.example, .gitignore, NEXT_STEPS
 pileorder scan && pileorder sample --dry-run
 ```
 
-Or write a `job.yaml` by hand; a minimal one for photos:
+Or write a `job.yaml` by hand (every key is in the
+[config reference](https://github.com/01egP/pileorder/blob/main/docs/CONFIG.md)); a minimal one for photos:
 
 ```yaml
 job: product-photos
