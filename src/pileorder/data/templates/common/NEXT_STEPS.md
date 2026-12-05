@@ -7,7 +7,7 @@ Run every command from this folder (or add `-c path/to/job.yaml`).
 3. **Config.** Open `job.yaml`: write the `instructions` for your data and list the `fields` you want back.
    Every key has a comment; the ones starting with `#` are optional. The full reference, with defaults:
    https://github.com/01egP/pileorder/blob/main/docs/CONFIG.md
-4. **Check without spending.** `pileorder scan` finds the units; `pileorder sample --dry-run` builds the requests
+4. **Check without spending.** `pileorder scan` finds the units; `pileorder run --dry-run` builds every request
    and estimates the cost of the whole job, with no API call.
 5. **Try a sample.** `pileorder sample` processes 30 random units and writes `output/report.md` with the measured
    cost and a projection for everything. Edit the config and sample again until the results look right.
@@ -21,6 +21,8 @@ Run every command from this folder (or add `-c path/to/job.yaml`).
 Add the new files, then `pileorder scan` and `pileorder run`: only new and changed units are processed.
 `pileorder export --new` writes just those into a folder of their own, `output/deliveries/NNN-date/`
 (plus `removed.csv` for units that are gone from the input). The full export keeps everything.
+The whole routine, how to read the results and what common errors mean:
+https://github.com/01egP/pileorder/blob/main/docs/HANDOVER.md
 
 Changed the `instructions` or `fields` after a run? `run` stops and asks for `--force` to redo the earlier
 results with the new config.
