@@ -7,8 +7,8 @@ or at a CSV sheet, describe the fields you want in a YAML config (a title, a cat
 attributes, tags, values read off a document) and get back one checked row per item, as CSV, JSON or rows in your
 database. Each job is a config, not new code.
 
-> **Status: 0.2.** Images, PDF documents and spreadsheet rows in; CSV, JSON, a review sheet and SQLite or
-> Postgres out. This README lists only what works today; `pileorder not-included` lists what does not yet.
+> **Status: 0.3.** Images, PDF documents and spreadsheet rows in; CSV, JSON, a review sheet and SQLite or
+> Postgres out; deliveries of only what changed, for a job that is re-run on new files. This README lists only what works today; `pileorder not-included` lists what does not yet.
 > The design is in [docs/ARCHITECTURE.md](https://github.com/01egP/pileorder/blob/main/docs/ARCHITECTURE.md).
 
 ## How it works
@@ -213,10 +213,17 @@ fields:
   - {name: tags, type: "list[string]", max_items: 5}
 ```
 
+## Hand-off
+
+A job is meant to be handed over: the person who owns the data runs it again on new files, with their own API
+key, without a developer. [docs/HANDOVER.md](https://github.com/01egP/pileorder/blob/main/docs/HANDOVER.md) is
+the guide for them: install with `pipx` or `uv tool`, set the key, `scan → sample → run → export`, the weekly
+`export --new`, how to read `report.md` and `review.csv`, and what common errors mean.
+
 ## Not included yet
 
-An HTML report with thumbnails, Batch API mode (cheaper, results within 24 hours),
-an accuracy check against a gold file and an Anthropic provider. `pileorder not-included` keeps the current list.
+Batch API mode, an HTML report with thumbnails, an accuracy check against a gold file, an Anthropic provider:
+`pileorder not-included` keeps the current list.
 
 ## Development
 

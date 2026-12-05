@@ -21,6 +21,8 @@ Run every command from this folder (or add `-c path/to/job.yaml`).
 Add the new files, then `pileorder scan` and `pileorder run`: only new and changed units are processed.
 `pileorder export --new` writes just those into a folder of their own, `output/deliveries/NNN-date/`
 (plus `removed.csv` for units that are gone from the input). The full export keeps everything.
+The whole routine, how to read the results and what common errors mean:
+https://github.com/01egP/pileorder/blob/main/docs/HANDOVER.md
 
 Changed the `instructions` or `fields` after a run? `run` stops and asks for `--force` to redo the earlier
 results with the new config.

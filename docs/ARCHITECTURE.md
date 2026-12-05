@@ -5,7 +5,7 @@ first public version (images → CSV / JSON); 0.2 adds grouped photos, PDFs, spr
 and a database writer; 0.3 adds client hand-off (deliveries of what changed, `init`, config reference); a Batch
 API mode comes later.
 
-> **Status (version 0.2 built, 0.3 in progress).** This document describes the whole design; what later
+> **Status (version 0.3 built).** This document describes the whole design; what later
 > versions add is marked with the version.
 >
 > - **Built (0.1):** core types (`models/`, `interfaces.py`, `errors.py`), plug registries with planned stubs
@@ -20,8 +20,10 @@ API mode comes later.
 >   (`path_hint`) and fields taken from the path (`path_fields`); PDF documents (`adapters/pdf.py`, 10-page split);
 >   spreadsheet rows with image links (`adapters/csv_rows.py`); the review sheet (`export/review.py`); the
 >   database writer for SQLite and Postgres (`export/db.py`).
-> - **Built (0.3, so far):** deliveries of only what changed (`export --new`, `export/delivery.py`), manifest
->   schema 2.
+> - **Built (0.3):** deliveries of only what changed (`export --new`, `export/delivery.py`), manifest
+>   schema 2 with migration; `pileorder init` with job templates (`scaffold.py`, `data/templates/`); the config
+>   reference (`docs/CONFIG.md`), linked from config errors; the guide for running a job
+>   (`docs/HANDOVER.md`).
 > - **Planned for later versions:** run `pileorder not-included`.
 
 ## 0. Idea: frame first, clay second, face last
@@ -377,6 +379,7 @@ but not `output`, `concurrency`, input paths.
 | HTML report with thumbnails | `report/renderers/html.py` | later |
 | `init` scaffold | `cli` + `scaffold.py` + templates in `data/templates/` (images, pdf, csv) | 0.3 ✓ |
 | Re-run on new files | `scan` + `run` take only `pending` (0.1); `export --new`, `removed.csv` (0.3) | 0.3 ✓ |
+| Config reference, hand-off guide | `docs/CONFIG.md` (guard test: every key documented), `docs/HANDOVER.md` | 0.3 ✓ |
 | Poison-unit isolation (halving) | `RetryPolicy` retry rounds | 0.1 (built) |
 | Accuracy vs gold file (`eval`) | `report/eval.py` + CLI command | optional, strong for README |
 | Second provider | `providers/anthropic.py` | after 0.3 |
