@@ -116,7 +116,8 @@ Good to know:
 - **`export --delivery 2`** writes delivery 2 again if its folder was lost.
 - The plain **`pileorder export`** still writes the whole pile, all deliveries together.
 - **`pileorder status`** tells where things stand: how many items are pending, done and failed, the last run and
-  its cost, the total spent, and how many results are not delivered yet.
+  its cost, the total spent, and how many results are not delivered yet. Files that left the input folder are
+  counted there as `skipped`.
 
 You can put the three commands into a scheduled task (cron on macOS or Linux, Task Scheduler on Windows); run them
 from the job folder so the `.env` there is found.
