@@ -11,6 +11,7 @@ from types import MappingProxyType
 from typing import Any
 
 from pileorder.errors import ConfigError
+from pileorder.job.docs import doc_url
 from pileorder.job.loader import load_raw
 from pileorder.job.prices import packaged_price
 from pileorder.job.raw_models import (
@@ -121,9 +122,7 @@ class JobCompiler:
             for v in values:
                 key = v.casefold()
                 if key in lookup:
-                    raise ConfigError(
-                        f"field '{raw.name}': values '{lookup[key]}' and '{v}' differ only in case or spacing"
-                    )
+                    raise _field_error(raw, f"values '{lookup[key]}' and '{v}' differ only in case or spacing")
                 lookup[key] = v
             in_schema = {"yes": True, "no": False}.get(raw.in_schema, len(values) <= enum_in_schema_max)
             enum = EnumSpec(
@@ -218,6 +217,10 @@ def _resolve(base: Path, value: str) -> Path:
     return p if p.is_absolute() else (base / p).resolve()
 
 
+def _field_error(raw: RawField, message: str) -> ConfigError:
+    return ConfigError(f"field '{raw.name}': {message}\n  See {doc_url('fields')}")
+
+
 def _load_enum_values(raw: RawField, base: Path) -> list[str]:
     if raw.values is not None:
         values = [v.strip() for v in raw.values]
@@ -227,12 +230,12 @@ def _load_enum_values(raw: RawField, base: Path) -> list[str]:
         try:
             text = path.read_text(encoding="utf-8")
         except OSError as e:
-            raise ConfigError(f"field '{raw.name}': cannot read values_file {path}: {e.strerror}") from e
+            raise _field_error(raw, f"cannot read values_file {path}: {e.strerror}") from e
         values = [line.strip() for line in text.splitlines()]
         values = [v for v in values if v and not v.startswith("#")]
     values = [v for v in values if v]
     if not values:
-        raise ConfigError(f"field '{raw.name}': the list of values is empty")
+        raise _field_error(raw, "the list of values is empty")
     return values
 
 

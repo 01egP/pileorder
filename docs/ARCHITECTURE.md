@@ -153,6 +153,9 @@ ChunkAction       name: str
   (`{"items": [{"id", <fields>}]}`, all keys required, optional = nullable, `additionalProperties: false`).
 - The raw models are strict: an unknown key is a config error. Planned plugs and commands are registered
   stubs that raise `NotYetAvailable(feature, milestone)` (§8).
+- `docs.py`: a validation error ends with a link to its section of [CONFIG.md](CONFIG.md), the user-facing
+  reference of every key. A test keeps the two in step: every field and `Literal` value of the raw models
+  must be mentioned in its section, and every linked anchor must exist.
 
 ### `adapters/`
 - `images.py` (0.1): recursive scan, extensions, size guard, hash; `load()` resizes to `image_max_side`.

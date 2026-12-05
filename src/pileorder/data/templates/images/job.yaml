@@ -1,6 +1,7 @@
 # pileorder job: catalog fields from photos, one photo per item (or several, see group_by).
 # Edit the instructions and fields below, put the photos into input/, then: pileorder scan, pileorder sample.
 # Paths are relative to this file. Lines starting with # are comments; uncomment a key to use it.
+# Every key, its default and what it does: https://github.com/01egP/pileorder/blob/main/docs/CONFIG.md
 
 # A name for this job, shown in the report.
 job: __JOB_NAME__

@@ -8,6 +8,7 @@ import yaml
 from pydantic import ValidationError
 
 from pileorder.errors import ConfigError
+from pileorder.job.docs import doc_url, section_for
 from pileorder.job.raw_models import RawJob
 
 
@@ -28,11 +29,15 @@ def load_raw(path: Path) -> RawJob:
 
 
 def format_validation_error(e: ValidationError) -> str:
+    """One line per problem, then a link to each config reference section involved."""
     lines = []
+    anchors: dict[str, None] = {}
     for err in e.errors():
         where = ".".join(str(p) for p in err["loc"]) or "(top level)"
         msg = err["msg"].removeprefix("Value error, ")
         if err["type"] == "extra_forbidden":
             msg = "unknown key (check spelling)"
         lines.append(f"  {where}: {msg}")
+        anchors[section_for(err["loc"], msg)] = None
+    lines += [f"  See {doc_url(a)}" for a in anchors]
     return "\n".join(lines)
