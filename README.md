@@ -186,7 +186,15 @@ No key yet? `pileorder sample -c job.yaml --n 20 --dry-run` shows the requests' 
 
 `examples/products/` runs the same way and also writes its rows to a SQLite file, `out/products.db`.
 
-For your own photos, a minimal `job.yaml`:
+For your own data, start a job folder from a template (`images`, `pdf` or `csv`):
+
+```bash
+pileorder init my-job --template images   # job.yaml with a comment on every key, input/, output/,
+cd my-job                                 # .env.example, .gitignore, NEXT_STEPS.md; existing files are kept
+pileorder scan && pileorder sample --dry-run
+```
+
+Or write a `job.yaml` by hand; a minimal one for photos:
 
 ```yaml
 job: product-photos
@@ -205,7 +213,7 @@ fields:
 
 ## Not included yet
 
-An HTML report with thumbnails, a `pileorder init` scaffold, Batch API mode (cheaper, results within 24 hours),
+An HTML report with thumbnails, Batch API mode (cheaper, results within 24 hours),
 an accuracy check against a gold file and an Anthropic provider. `pileorder not-included` keeps the current list.
 
 ## Development

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -13,7 +14,8 @@ from pileorder import __version__
 from pileorder.app import Pipeline
 from pileorder.engine import DEFAULT_SEED, Progress
 from pileorder.errors import PileorderError
-from pileorder.plugins import FEATURES, planned_features
+from pileorder.plugins import planned_features
+from pileorder.scaffold import DEFAULT_TEMPLATE, TEMPLATES, init_job
 
 app = typer.Typer(
     help="Turn piles of images, PDFs or spreadsheet rows into structured, checked data with AI.",
@@ -213,12 +215,30 @@ class _ProgressLine:
 
 
 @app.command()
-def init(directory: Annotated[Path, typer.Argument()] = Path(".")) -> None:
-    """Create an example config and folder layout (planned)."""
+def init(
+    directory: Annotated[Path, typer.Argument(help="Folder for the job; made if missing.")] = Path("."),
+    template: Annotated[
+        str, typer.Option("--template", "-t", help=f"What the job reads: {', '.join(TEMPLATES)}.")
+    ] = DEFAULT_TEMPLATE,
+    force: Annotated[bool, typer.Option("--force", help="Replace files that exist already.")] = False,
+) -> None:
+    """Create a job folder: job.yaml with a comment on every key, input/, output/, .env.example, .gitignore and
+    NEXT_STEPS.md. Existing files are kept unless --force; .env is never touched.
+    """
     try:
-        FEATURES.reject_planned("init")
+        result = init_job(directory, template, force=force)
     except PileorderError as e:
         raise _fail(e) from None
+    where = result.directory
+    typer.echo(f"Job folder {where} (template: {result.template})")
+    for path in result.written:
+        typer.echo(f"  created  {path.relative_to(where)}")
+    for path in result.replaced:
+        typer.echo(f"  replaced {path.relative_to(where)}")
+    for path in result.kept:
+        typer.echo(f"  kept     {path.relative_to(where)} (exists; --force replaces it)")
+    go = "" if where.resolve() == Path.cwd().resolve() else f"cd {shlex.quote(str(where))} && "
+    typer.echo(f"Next: read NEXT_STEPS.md, then {go}pileorder scan && pileorder sample --dry-run")
 
 
 @app.command("not-included")

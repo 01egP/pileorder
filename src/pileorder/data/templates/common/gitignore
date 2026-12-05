@@ -1,0 +1,8 @@
+# Secrets: the API key and the database URL
+.env
+
+# The manifest (what is done and what is pending): keep it on disk between runs, but not in git
+.pileorder/
+
+# Results and reports
+output/

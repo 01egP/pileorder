@@ -70,7 +70,6 @@ class Registry(Generic[T]):
 
 # Planned features that are not plugs of a socket (config options, CLI commands).
 FEATURES: Registry[object] = Registry("feature")
-FEATURES.register_planned("init", "`pileorder init` scaffold", "version 0.3")
 FEATURES.register_planned("eval", "accuracy check against a gold file (`pileorder eval`)", "a later version")
 FEATURES.register_planned("batch_mode", "Batch API mode (lower cost, results within 24 h)", "a later version")
 

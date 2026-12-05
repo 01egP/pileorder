@@ -1,0 +1,73 @@
+# pileorder job: catalog fields from spreadsheet rows, one row per unit.
+# input/items.csv holds three made-up rows to try the job on: replace it with your file (or point `path` at it),
+# set the column names below, edit the instructions and fields, then: pileorder scan, pileorder sample.
+# Paths are relative to this file. Lines starting with # are comments; uncomment a key to use it.
+
+# A name for this job, shown in the report.
+job: __JOB_NAME__
+
+input:
+  adapter: csv                 # images | pdf | csv
+  path: ./input/items.csv      # one CSV file, with a header row
+  csv:
+    id_column: sku             # a column with a unique value per row; a repeated id is skipped at scan
+    text_columns: [title, description]   # columns sent to the model as text
+    # image_url_column: image_url   # a column with a photo link: downloaded once and sent with the row
+    # delimiter: ","           # ";" for many European spreadsheet exports
+    # encoding: utf-8          # utf-8-sig, cp1252...
+    # max_text_chars: 20000    # text per row; the rest is cut
+
+model:
+  name: gpt-6-luna             # the model; prices for known models are built in
+  reasoning_effort: low        # none | minimal | low | medium | high | xhigh | max; billed as output tokens
+  # price: {input_per_1m: 0.10, output_per_1m: 0.50}   # USD per 1M tokens; overrides the built-in price
+  # image_max_side: 768        # linked photos are scaled down to this many pixels on the long side
+  # temperature: 0.2           # leave unset for reasoning models: they accept only their default
+  # provider: openai           # an OpenAI-compatible endpoint can be set with OPENAI_BASE_URL in .env
+
+batching:
+  chunk_size: 10               # rows per request
+  concurrency: 4               # requests at the same time
+  # max_attempts: 3            # tries per unit before it is marked failed
+  # max_images_per_request: 12 # a request never carries more photos than this
+
+# What the model is told about every row. Say what the rows are and what not to guess.
+instructions: >
+  Each unit is one listing from a store's spreadsheet: the seller's title and description.
+  Take sizes and condition from the text only; do not guess a brand.
+
+# The columns of the result. Types: string, integer, number, boolean, date, enum, list[string].
+# required: true -> an empty value sends the unit to review. Limits (max_words, max_length, max_items, regex)
+# are checked after the answer; a value that breaks one goes to review too.
+fields:
+  - name: title
+    type: string
+    required: true
+    max_words: 8
+    description: Short catalog title, e.g. "Beige men's chinos".
+  - name: category
+    type: enum
+    required: true
+    values: [Clothing, Shoes, Bags, Accessories]   # or a long list in a file: values_file: ./categories.txt
+    # escape_value: Other      # what the model answers when nothing fits; such units go to review
+  - name: size
+    type: string
+    description: Size as the seller wrote it (M, EU 42, 110 cm...); null if not given.
+  - name: condition
+    type: enum
+    values: [new, like new, good, fair]
+    description: From the seller's text only; null if the text says nothing about condition.
+
+# A few worked answers help the model keep the format. Optional.
+# examples:
+#   - input_hint: '"Nike runners 42, worn twice"'
+#     output: {title: "Running shoes", category: Shoes, size: "42", condition: like new}
+
+output:
+  formats: [csv, json, review]   # csv | json | jsonl | review | db
+  dir: ./output
+  # db:                          # with formats: [..., db]; rows are matched by id and updated (upsert)
+  #   table: items
+  #   url: sqlite:///output/items.db   # or leave out `url` and set PILEORDER_DB_URL in .env (Postgres)
+
+# state_dir: ./.pileorder      # the manifest: what is done, what is pending; keep it between runs
