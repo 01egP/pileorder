@@ -336,7 +336,7 @@ Methods: `scan()`, `sample(n, seed)`, `run(retry_failed, limit)`, `status()`, `e
 `deliver(formats)`, `redeliver(n)`, `last_run()`, `undelivered()`, `report()`. The CLI calls only these.
 
 ### `cli.py`
-`scan`, `sample`, `run`, `status`, `export` (0.1); `init` (stub → 0.3); `eval` (planned, see §7).
+`scan`, `sample`, `run`, `status`, `export` (0.1); `init` (0.3); `eval` (planned, see §7).
 Maps `PileorderError`s to clean messages and exit codes; never prints a traceback for user errors.
 
 ### `errors.py`
@@ -372,7 +372,7 @@ but not `output`, `concurrency`, input paths.
 | Review sheet | `export/review.py` (data already in manifest since 0.1) | 0.2 ✓ |
 | Database writer (SQLite, Postgres) | `export/db.py` | 0.2 ✓ |
 | HTML report with thumbnails | `report/renderers/html.py` | later |
-| `init` scaffold | `cli` + `app.init()` + packaged example | 0.3 |
+| `init` scaffold | `cli` + `scaffold.py` + templates in `data/templates/` (images, pdf, csv) | 0.3 ✓ |
 | Re-run on new files | `scan` + `run` take only `pending` (0.1); `export --new`, `removed.csv` (0.3) | 0.3 ✓ |
 | Poison-unit isolation (halving) | `RetryPolicy` retry rounds | 0.1 (built) |
 | Accuracy vs gold file (`eval`) | `report/eval.py` + CLI command | optional, strong for README |
@@ -382,12 +382,11 @@ but not `output`, `concurrency`, input paths.
 ## 8. Stub convention
 
 A planned plug is **registered** and raises `NotYetAvailable(feature, milestone)` on use. The CLI prints:
-`` `pileorder init` scaffold is planned for version 0.3; not available in this version. `` The README "Not included yet" list is
+`` Batch API mode (lower cost, results within 24 h) is planned for a later version; not available in this version. `` The README "Not included yet" list is
 generated from the same registry, so claims never run ahead of code.
 
 Registries are `plugins.Registry` instances, one per socket (`ADAPTERS`, `PROVIDERS`, `EXPORTERS`,
-`RENDERERS`), plus `FEATURES` for planned options and commands that are not plugs (grouping, path hints,
-`init`, Batch mode). `pileorder not-included` prints the list.
+`RENDERERS`), plus `FEATURES` for planned options and commands that are not plugs (`eval`, Batch mode). `pileorder not-included` prints the list.
 
 ## 9. Repository layout
 
