@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -13,7 +14,8 @@ from pileorder import __version__
 from pileorder.app import Pipeline
 from pileorder.engine import DEFAULT_SEED, Progress
 from pileorder.errors import PileorderError
-from pileorder.plugins import FEATURES, planned_features
+from pileorder.plugins import planned_features
+from pileorder.scaffold import DEFAULT_TEMPLATE, TEMPLATES, init_job
 
 app = typer.Typer(
     help="Turn piles of images, PDFs or spreadsheet rows into structured, checked data with AI.",
@@ -47,6 +49,9 @@ def status(config: ConfigOption = Path("job.yaml")) -> None:
         with Pipeline.from_config(config) as pipeline:
             counts = pipeline.status()
             usage, cost = pipeline.spent()
+            last_run = pipeline.last_run()
+            results, removed = pipeline.undelivered()
+            last_delivery = pipeline.last_delivery()
     except PileorderError as e:
         raise _fail(e) from None
     duplicates = counts.pop("duplicates")
@@ -54,6 +59,18 @@ def status(config: ConfigOption = Path("job.yaml")) -> None:
     typer.echo(f"duplicates (processed once): {duplicates}")
     cost_text = f", cost {cost}" if cost else ""
     typer.echo(f"spent so far: {usage.input_tokens} in / {usage.output_tokens} out tokens{cost_text}")
+    if last_run is not None:
+        run, run_cost = last_run
+        state = "" if run.finished_at else " (interrupted)"
+        typer.echo(
+            f"last run: #{run.id} {run.mode}, {run.started_at[:16].replace('T', ' ')} UTC{state}: done {run.done}, "
+            f"failed {run.failed}, review {run.needs_review}, {run.input_tokens} in / {run.output_tokens} out tokens"
+            + (f", cost {run_cost}" if run_cost else "")
+        )
+    since = f" since delivery {last_delivery.id}" if last_delivery else ""
+    gone = f", {removed} gone from the pile" if removed else ""
+    hint = " (pileorder export --new)" if results or removed else ""
+    typer.echo(f"not delivered yet{since}: {results} results{gone}{hint}")
 
 
 DryRunOption = Annotated[
@@ -127,16 +144,46 @@ def export(
         list[str] | None,
         typer.Option("--format", "-f", help="csv, json, jsonl, review, db (comma-separated or repeated); default: the config."),
     ] = None,
+    new: Annotated[
+        bool,
+        typer.Option("--new", help="Only what changed since the last --new, into output/deliveries/NNN-date/."),
+    ] = False,
+    delivery: Annotated[
+        int | None,
+        typer.Option("--delivery", min=1, help="Write the folder of an earlier delivery again (if it was lost)."),
+    ] = None,
 ) -> None:
-    """Write the results from the manifest to files. Calls no API; repeat it any time."""
+    """Write the results from the manifest to files. Calls no API; repeat it any time.
+
+    With --new: only new and changed results since the last delivery, plus removed.csv for units that left the
+    pile, each time into a folder of its own; the full export is not touched.
+    """
     formats = [f.strip() for value in formats or [] for f in value.split(",") if f.strip()]
+    if new and delivery is not None:
+        raise typer.BadParameter("use --new or --delivery, not both")
     try:
         with Pipeline.from_config(config) as pipeline:
-            paths = pipeline.export(formats or None)
+            if not new and delivery is None:
+                for path in pipeline.export(formats or None):
+                    typer.echo(f"Wrote {path}")
+                return
+            if delivery is not None:
+                done = pipeline.redeliver(delivery, formats or None)
+            else:
+                done = pipeline.deliver(formats or None)
+                if done is None:
+                    last = pipeline.last_delivery()
+                    since = f" since delivery {last.id}" if last else ""
+                    typer.echo(f"Nothing new{since}: no delivery written.")
+                    return
     except PileorderError as e:
         raise _fail(e) from None
-    for path in paths:
-        typer.echo(f"Wrote {path}")
+    verb = "Rewrote" if done.rebuilt else "Wrote"
+    typer.echo(f"{verb} delivery {done.id}: {done.units} results, {done.removed} removed -> {done.dir}")
+    for path in done.outputs:
+        typer.echo(f"  {path.name if hasattr(path, 'name') else path}")
+    if done.removed:
+        typer.echo(f"{done.removed} units left the pile since the client got them: see removed.csv (nothing deleted).")
 
 
 class _ProgressLine:
@@ -168,12 +215,30 @@ class _ProgressLine:
 
 
 @app.command()
-def init(directory: Annotated[Path, typer.Argument()] = Path(".")) -> None:
-    """Create an example config and folder layout (planned)."""
+def init(
+    directory: Annotated[Path, typer.Argument(help="Folder for the job; made if missing.")] = Path("."),
+    template: Annotated[
+        str, typer.Option("--template", "-t", help=f"What the job reads: {', '.join(TEMPLATES)}.")
+    ] = DEFAULT_TEMPLATE,
+    force: Annotated[bool, typer.Option("--force", help="Replace files that exist already.")] = False,
+) -> None:
+    """Create a job folder: job.yaml with a comment on every key, input/, output/, .env.example, .gitignore and
+    NEXT_STEPS.md. Existing files are kept unless --force; .env is never touched.
+    """
     try:
-        FEATURES.reject_planned("init")
+        result = init_job(directory, template, force=force)
     except PileorderError as e:
         raise _fail(e) from None
+    where = result.directory
+    typer.echo(f"Job folder {where} (template: {result.template})")
+    for path in result.written:
+        typer.echo(f"  created  {path.relative_to(where)}")
+    for path in result.replaced:
+        typer.echo(f"  replaced {path.relative_to(where)}")
+    for path in result.kept:
+        typer.echo(f"  kept     {path.relative_to(where)} (exists; --force replaces it)")
+    go = "" if where.resolve() == Path.cwd().resolve() else f"cd {shlex.quote(str(where))} && "
+    typer.echo(f"Next: read NEXT_STEPS.md, then {go}pileorder scan && pileorder sample --dry-run")
 
 
 @app.command("not-included")

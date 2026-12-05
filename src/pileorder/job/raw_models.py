@@ -294,7 +294,7 @@ class RawJob(_Strict):
         names = [f.name for f in self.fields]
         dupes = sorted({n for n in names if names.count(n) > 1})
         if dupes:
-            raise ValueError(f"duplicate field names: {', '.join(dupes)}")
+            raise ValueError(f"fields: duplicate field names: {', '.join(dupes)}")
         by_name = {f.name: f for f in self.fields}
         for pf in self.input.path_fields:
             f = by_name.get(pf.field)
@@ -306,7 +306,9 @@ class RawJob(_Strict):
                     f"{', '.join(sorted(PATH_FIELD_TYPES))} fields"
                 )
         if len(self.input.path_fields) == len(self.fields):
-            raise ValueError("every field comes from the path: at least one field must be left to the model")
+            raise ValueError(
+                "input.path_fields: every field comes from the path, at least one field must be left to the model"
+            )
         if self.output.db is not None and self.output.db.columns:
             known = {"id", "status", *names, "needs_review", "review_reasons", "error"}
             unknown = sorted(set(self.output.db.columns) - known)

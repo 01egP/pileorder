@@ -1,4 +1,4 @@
-"""M2: spreadsheet rows as units: id column, text columns, image URLs (download, cache, failures)."""
+"""Spreadsheet rows as units: id column, text columns, image URLs (download, cache, failures)."""
 
 from __future__ import annotations
 

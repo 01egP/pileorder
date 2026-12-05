@@ -1,6 +1,6 @@
 """The steps of processing one chunk. Each is a `ChunkAction` mutating a shared `ChunkContext`.
 
-`prepare` runs before the model call, `ingest` after it; Batch mode (M4) reuses both halves around
+`prepare` runs before the model call, `ingest` after it; a planned Batch mode would reuse both halves around
 submit / collect.
 """
 

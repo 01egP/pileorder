@@ -1,4 +1,4 @@
-"""M2: several photos per unit (`group_by`), the path as a hint (`path_hint`) and fields from the path."""
+"""Several photos per unit (`group_by`), the path as a hint (`path_hint`) and fields from the path."""
 
 from __future__ import annotations
 

@@ -7,8 +7,8 @@ or at a CSV sheet, describe the fields you want in a YAML config (a title, a cat
 attributes, tags, values read off a document) and get back one checked row per item, as CSV, JSON or rows in your
 database. Each job is a config, not new code.
 
-> **Status: 0.2.** Images, PDF documents and spreadsheet rows in; CSV, JSON, a review sheet and SQLite or
-> Postgres out. This README lists only what works today; `pileorder not-included` lists what does not yet.
+> **Status: 0.3.** Images, PDF documents and spreadsheet rows in; CSV, JSON, a review sheet and SQLite or
+> Postgres out; deliveries of only what changed, for a job that is re-run on new files. This README lists only what works today; `pileorder not-included` lists what does not yet.
 > The design is in [docs/ARCHITECTURE.md](https://github.com/01egP/pileorder/blob/main/docs/ARCHITECTURE.md).
 
 ## How it works
@@ -90,9 +90,10 @@ The dry-run estimate for this job was 23,429 input tokens before any call; the r
 
 **Processing**
 
-- **Job config in YAML**, validated up front with clear errors. Field types: `string`, `integer`, `number`,
-  `boolean`, `date`, `enum`, `list[string]`; enum values inline or from a file. The config compiles into one JSON
-  Schema for strict structured output.
+- **Job config in YAML**, validated up front with clear errors that link to the key's section of the
+  [config reference](https://github.com/01egP/pileorder/blob/main/docs/CONFIG.md). Field types: `string`,
+  `integer`, `number`, `boolean`, `date`, `enum`, `list[string]`; enum values inline or from a file. The config
+  compiles into one JSON Schema for strict structured output.
 - `pileorder sample --n 30` processes a random (seeded) sample and writes `report.md`: results, units that
   need review and why, tokens, **measured cost per unit**, and the projected cost and time for the whole set.
   Edit the config and sample again as often as needed.
@@ -102,7 +103,8 @@ The dry-run estimate for this job was 23,429 input tokens before any call; the r
 - **Checks** on every answer: required fields, dates, values from your list (with the closest value suggested,
   never silently replaced), word, item and length limits, regex. A unit that fails a check is kept and marked
   `needs_review`.
-- `pileorder status` shows unit counts by status and what has been spent so far.
+- `pileorder status` shows unit counts by status, what has been spent so far, the last run with its cost, and
+  how many results are not delivered yet.
 - `--dry-run` on `sample` and `run` builds the requests and estimates tokens and cost without an API key.
   Images are counted with each model's documented scheme; an unknown model gets a rough, high estimate.
   The sample measures the real numbers.
@@ -119,6 +121,12 @@ The dry-run estimate for this job was 23,429 input tokens before any call; the r
   the upsert key; columns left out are not written). Rows go in batches of 500, one transaction each, and a batch that hits a dropped connection or a
   lock is retried on a fresh connection. Failed units are never written (an empty upsert would wipe a row you
   already have); they are in the review sheet instead.
+- **Only what changed** (`pileorder export --new`): add files to the input folder, `scan` and `run` process only
+  the new and changed ones, and `export --new` writes just those results into a folder of its own,
+  `out/deliveries/002-2026-12-11/`, in the formats of the config. Units the client already has that left the pile
+  (deleted, or unreadable now) are listed in `removed.csv`; nothing is deleted from a database table. A unit is
+  marked delivered only after every file is written, so a failed export is simply repeated, and
+  `export --delivery 2` writes a lost folder again. The plain `export` still writes the whole current pile.
 
 ```yaml
 output:
@@ -179,7 +187,16 @@ No key yet? `pileorder sample -c job.yaml --n 20 --dry-run` shows the requests' 
 
 `examples/products/` runs the same way and also writes its rows to a SQLite file, `out/products.db`.
 
-For your own photos, a minimal `job.yaml`:
+For your own data, start a job folder from a template (`images`, `pdf` or `csv`):
+
+```bash
+pileorder init my-job --template images   # job.yaml with a comment on every key, input/, output/,
+cd my-job                                 # .env.example, .gitignore, NEXT_STEPS.md; existing files are kept
+pileorder scan && pileorder sample --dry-run
+```
+
+Or write a `job.yaml` by hand (every key is in the
+[config reference](https://github.com/01egP/pileorder/blob/main/docs/CONFIG.md)); a minimal one for photos:
 
 ```yaml
 job: product-photos
@@ -196,10 +213,17 @@ fields:
   - {name: tags, type: "list[string]", max_items: 5}
 ```
 
+## Hand-off
+
+A job is meant to be handed over: the person who owns the data runs it again on new files, with their own API
+key, without a developer. [docs/HANDOVER.md](https://github.com/01egP/pileorder/blob/main/docs/HANDOVER.md) is
+the guide for them: install with `pipx` or `uv tool`, set the key, `scan → sample → run → export`, the weekly
+`export --new`, how to read `report.md` and `review.csv`, and what common errors mean.
+
 ## Not included yet
 
-An HTML report with thumbnails, a `pileorder init` scaffold, Batch API mode (cheaper, results within 24 hours),
-an accuracy check against a gold file and an Anthropic provider. `pileorder not-included` keeps the current list.
+Batch API mode, an HTML report with thumbnails, an accuracy check against a gold file, an Anthropic provider:
+`pileorder not-included` keeps the current list.
 
 ## Development
 

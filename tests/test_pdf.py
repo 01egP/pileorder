@@ -1,4 +1,4 @@
-"""M2: PDF documents: text layer or page images, 10-page split, page-range hashes, config rules."""
+"""PDF documents: text layer or page images, 10-page split, page-range hashes, config rules."""
 
 from __future__ import annotations
 

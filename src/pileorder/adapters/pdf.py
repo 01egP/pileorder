@@ -1,6 +1,6 @@
 """PDF adapter: one document = one unit; documents over 10 pages are split into 10-page units.
 
-A split unit's id carries its page range, `invoices/a.pdf#p11-20` (ADR-011): the range lives in the id, so
+A split unit's id carries its page range, `invoices/a.pdf#p11-20`: the range lives in the id, so
 `Unit`, the manifest and the planner stay as they are. A document of up to 10 pages keeps the plain path as id.
 
 What goes to the model, page by page (`pdf.mode`):

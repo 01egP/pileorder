@@ -24,6 +24,8 @@ from pileorder.models import (
     UnitPayload,
 )
 
+from pileorder.manifest.store import ALL, Selection
+
 if TYPE_CHECKING:
     from pileorder.manifest.store import ManifestStore
 
@@ -66,8 +68,13 @@ class FieldCheck(Protocol):
 class Exporter(Protocol):
     format: str
 
-    def export(self, store: ManifestStore, spec: JobSpec) -> Path | str:
-        """Write the results; return the file written, or a line saying where the rows went."""
+    def export(
+        self, store: ManifestStore, spec: JobSpec, *, out_dir: Path | None = None, selection: Selection = ALL
+    ) -> Path | str:
+        """Write the results; return the file written, or a line saying where the rows went.
+
+        `out_dir` replaces `spec.output.dir` (a delivery folder); `selection` limits the units (`export --new`).
+        """
         ...
 
 

@@ -1,4 +1,4 @@
-"""The M1 checks: required, type / format, enum, limits, regex.
+"""Built-in checks: required, type / format, enum, limits, regex.
 
 Each returns at most one `CheckFailure` per field. A `null` optional value passes every check; the
 `required` check is the only one that looks at missing or empty values.

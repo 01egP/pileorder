@@ -1,4 +1,4 @@
-"""Input adapters: images (M1), pdf and csv rows (M2)."""
+"""Input adapters: images, pdf and csv rows."""
 
 from pileorder.adapters.registry import ADAPTERS
 

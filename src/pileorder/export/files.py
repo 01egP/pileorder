@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from pileorder.export.rows import columns, export_rows
-from pileorder.manifest import ManifestStore
+from pileorder.manifest import ALL, ManifestStore, Selection
 from pileorder.models import JobSpec
 
 LIST_SEPARATOR = "; "
@@ -48,12 +48,14 @@ class CsvExporter:
 
     format = "csv"
 
-    def export(self, store: ManifestStore, spec: JobSpec) -> Path:
-        path = spec.output.dir / "results.csv"
+    def export(
+        self, store: ManifestStore, spec: JobSpec, *, out_dir: Path | None = None, selection: Selection = ALL
+    ) -> Path:
+        path = (out_dir or spec.output.dir) / "results.csv"
         with atomic_write(path, newline="") as fh:
             writer = csv.writer(fh)
             writer.writerow(columns(spec))
-            for r in export_rows(store, spec):
+            for r in export_rows(store, spec, selection):
                 writer.writerow(cell(v) for v in r.values())
         return path
 
@@ -63,11 +65,13 @@ class JsonExporter:
 
     format = "json"
 
-    def export(self, store: ManifestStore, spec: JobSpec) -> Path:
-        path = spec.output.dir / "results.json"
+    def export(
+        self, store: ManifestStore, spec: JobSpec, *, out_dir: Path | None = None, selection: Selection = ALL
+    ) -> Path:
+        path = (out_dir or spec.output.dir) / "results.json"
         with atomic_write(path) as fh:
             fh.write("[")
-            for n, r in enumerate(export_rows(store, spec)):
+            for n, r in enumerate(export_rows(store, spec, selection)):
                 fh.write(",\n  " if n else "\n  ")
                 fh.write(json.dumps(r, ensure_ascii=False))
             fh.write("\n]\n")
@@ -77,9 +81,11 @@ class JsonExporter:
 class JsonLinesExporter:
     format = "jsonl"
 
-    def export(self, store: ManifestStore, spec: JobSpec) -> Path:
-        path = spec.output.dir / "results.jsonl"
+    def export(
+        self, store: ManifestStore, spec: JobSpec, *, out_dir: Path | None = None, selection: Selection = ALL
+    ) -> Path:
+        path = (out_dir or spec.output.dir) / "results.jsonl"
         with atomic_write(path) as fh:
-            for r in export_rows(store, spec):
+            for r in export_rows(store, spec, selection):
                 fh.write(json.dumps(r, ensure_ascii=False) + "\n")
         return path

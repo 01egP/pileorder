@@ -1,4 +1,4 @@
-"""Exporters by format: csv, json, jsonl (M1), review sheet and database (M2)."""
+"""Exporters by format: csv, json, jsonl, review sheet and database; deliveries of what changed (`delivery.py`)."""
 
 from __future__ import annotations
 

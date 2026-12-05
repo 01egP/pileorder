@@ -1,0 +1,83 @@
+# pileorder job: header fields from PDF documents (invoices, receipts, forms), one document per unit.
+# Edit the instructions and fields below, put the PDFs into input/, then: pileorder scan, pileorder sample.
+# Paths are relative to this file. Lines starting with # are comments; uncomment a key to use it.
+# Every key, its default and what it does: https://github.com/01egP/pileorder/blob/main/docs/CONFIG.md
+# Long documents are split into parts of 10 pages (doc.pdf#p1-10, doc.pdf#p11-20...); each part is a unit.
+
+# A name for this job, shown in the report.
+job: __JOB_NAME__
+
+input:
+  adapter: pdf                 # images | pdf | csv
+  path: ./input                # folder with the PDFs; subfolders are included
+  # max_file_mb: 20            # larger files are skipped at scan, with the reason
+  pdf:
+    mode: auto                 # auto: per page, text layer -> text, scan -> image | text | image
+    # min_text_chars: 20       # auto: a page with less text than this is sent as an image
+    # max_text_chars: 40000    # text per unit; the rest is cut
+  # The folder names often say something (2026/vendor-a/...): send them to the model as a hint.
+  # path_hint: relative_path   # none (default) | parents | relative_path
+  # path_hint_depth: 2         # with path_hint: parents, how many folders up
+  # Or take a field straight from the path instead of asking the model (a regex with a named group `value`):
+  # path_fields:
+  #   - field: vendor
+  #     regex: '^(?P<value>[^/]+)/'
+
+model:
+  name: gpt-6-luna             # the model; prices for known models are built in
+  reasoning_effort: low        # none | minimal | low | medium | high | xhigh | max; billed as output tokens
+  # price: {input_per_1m: 0.10, output_per_1m: 0.50}   # USD per 1M tokens; overrides the built-in price
+  # image_max_side: 768        # scanned pages are scaled down to this many pixels on the long side
+  # temperature: 0.2           # leave unset for reasoning models: they accept only their default
+  # provider: openai           # an OpenAI-compatible endpoint can be set with OPENAI_BASE_URL in .env
+
+batching:
+  chunk_size: 4                # units per request; documents are long, keep it small
+  concurrency: 4               # requests at the same time
+  # max_attempts: 3            # tries per unit before it is marked failed
+  # max_images_per_request: 12 # a request never carries more page images than this
+
+# What the model is told about every unit. Say what the documents are and what not to compute.
+instructions: >
+  Each unit is an invoice or a receipt, or a part of a longer one (pages 11 and later of a document).
+  Read the fields as printed; do not compute values that are not printed.
+  If the unit does not show a field, use null.
+
+# The columns of the result. Types: string, integer, number, boolean, date, enum, list[string].
+# required: true -> an empty value sends the unit to review. Limits (max_words, max_length, max_items, regex)
+# are checked after the answer; a value that breaks one goes to review too.
+fields:
+  - name: document_type
+    type: enum
+    required: true
+    values: [invoice, receipt, credit note]
+    escape_value: other        # what the model answers when nothing fits; such units go to review
+  - name: vendor
+    type: string
+    required: true
+    description: The seller's company name as printed at the top.
+  - name: document_number
+    type: string
+    description: Document number as printed, e.g. "INV-2026-1191".
+  - name: document_date
+    type: date
+  - name: currency
+    type: enum
+    values: [EUR, GBP, USD]
+  - name: total
+    type: number
+    description: Total amount payable including tax; null if the total is not in this unit.
+
+# A few worked answers help the model keep the format. Optional.
+# examples:
+#   - input_hint: a one-page invoice from Acme Ltd
+#     output: {document_type: invoice, vendor: Acme Ltd, document_number: "A-1001", currency: EUR, total: 120.50}
+
+output:
+  formats: [csv, json, review]   # csv | json | jsonl | review | db
+  dir: ./output
+  # db:                          # with formats: [..., db]; rows are matched by id and updated (upsert)
+  #   table: documents
+  #   url: sqlite:///output/documents.db   # or leave out `url` and set PILEORDER_DB_URL in .env (Postgres)
+
+# state_dir: ./.pileorder      # the manifest: what is done, what is pending; keep it between runs
