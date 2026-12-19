@@ -11,7 +11,7 @@ an unknown key or a wrong value stops the command with the key's path and a link
 
 Contents: [Top level](#top-level) · [input](#input) · [input.csv](#inputcsv) · [input.pdf](#inputpdf) ·
 [input.path_fields](#inputpath_fields) · [model](#model) · [model.price](#modelprice) · [batching](#batching) ·
-[fields](#fields) · [examples](#examples) · [output](#output) · [output.db](#outputdb) ·
+[fields](#fields) · [examples](#examples) · [output](#output) · [output.db](#outputdb) · [eval](#eval) ·
 [Environment and .env](#environment-and-env) · [Changing the config after a run](#changing-the-config-after-a-run)
 
 A minimal job for photos:
@@ -40,6 +40,7 @@ fields:
 | `fields` | list | required, at least one | hash | The columns of the result: [fields](#fields). |
 | `examples` | list | `[]` | hash | Worked answers that show the model the format: [examples](#examples). |
 | `output` | mapping | see [output](#output) | | Where and in which formats results are written. |
+| `eval` | mapping | none | | The gold file for `pileorder eval`: [eval](#eval). |
 | `state_dir` | path | `./.pileorder` | | The manifest (what is done, what is pending) and the download cache. Keep it between runs; deleting it starts the job from zero. |
 
 A long `instructions` text reads best as a folded block:
@@ -263,6 +264,40 @@ output:
 ```
 
 Postgres needs the optional driver: `uv tool install "pileorder[postgres]"` (or `pipx install "pileorder[postgres]"`).
+
+## eval
+
+`pileorder eval` compares the results with a gold file: a CSV with the right answers for some units, checked by
+a person. It reads the manifest (no `export` needed), calls no API and writes `eval.md` (accuracy per field,
+coverage, the review sheet, cost per 1,000 units) and `eval_mismatches.csv` (`id, field, got, want, kind,
+needs_review`) into `output.dir`. None of these keys is in the config hash: change them at any time.
+
+| Key | Type | Default | Hash | What it does |
+|---|---|---|---|---|
+| `gold` | path | required | | The gold CSV. `pileorder eval --gold FILE` overrides it, or works without an `eval` section. |
+| `id_column` | string | `id` | | The gold column holding the unit id: the file's path relative to `input.path` for files (`a.pdf#p11-20` for a part of a long PDF), the `input.csv.id_column` value for rows. `--id-column` overrides it. |
+| `fields` | mapping | every field with a gold column of its name | | Field to gold column, when the names differ: `{category: label, for_kids: kids}`. Fields left out are not scored. |
+| `hierarchy` | mapping | none | | Field to level separator, for a value that is a node of a tree: `"-"` for ids like `hg-11-7-41`, `" > "` for paths like `Home > Kitchen > Kettles`. Such a field is also scored level by level, and an answer that stops at a node above the right one (`higher node`) or goes below it (`deeper node`) is told apart from a wrong branch. For `string` and `enum` fields. |
+| `rename` | mapping | none | | Field to `{gold value: value}`, when the gold file names a value differently from the field: `{category: {Outwear: Outerwear}}`. |
+| `delimiter` | one character | `,` | | The gold file's column separator. |
+| `encoding` | string | `utf-8` | | The gold file's text encoding (a BOM is fine). |
+
+Values are compared by the field's type: text and enum values after trimming and ignoring case, booleans as
+`true` / `false` (also `yes` / `no`, `1` / `0`), numbers by value (`12.50` = `12.5`), dates as `YYYY-MM-DD`,
+lists as sets (gold items separated by `;`). An empty gold cell means the right answer is an empty field. A gold
+value that cannot be read as the field's type stops the command with its row, before anything is written.
+
+Only `done` units are scored; failed units and units without a result are counted apart. `--mode sample` or
+`--mode full` scores only the results of that kind of run. The review sheet part says whether the checks catch
+the errors: how many of the units with a wrong field were flagged for review.
+
+```yaml
+eval:
+  gold: ./labels.csv
+  id_column: sku
+  fields: {category: label, for_kids: kids}
+  rename: {category: {Outwear: Outerwear}}
+```
 
 ## Environment and .env
 

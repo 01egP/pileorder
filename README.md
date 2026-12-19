@@ -49,7 +49,8 @@ jacket labelled `Shirt`; the model said `Outerwear`), one is a sundress-like ite
 pair of tights labelled `Pants`: the model found no category that fits, answered `Other`, and the row was marked
 for review instead of being forced into a wrong category. Four of the six `for_kids` mismatches are items the
 dataset calls adult that the model took for children's (among them shoes with a monster-truck print and pink plush
-boots); two go the other way. `python examples/clothing/score.py` prints every mismatch.
+boots); two go the other way. `pileorder eval` prints these numbers and writes every mismatch to
+`out/eval_mismatches.csv`.
 
 A few result rows (`out/results.csv`, some columns left out):
 
@@ -103,6 +104,10 @@ The dry-run estimate for this job was 23,429 input tokens before any call; the r
 - **Checks** on every answer: required fields, dates, values from your list (with the closest value suggested,
   never silently replaced), word, item and length limits, regex. A unit that fails a check is kept and marked
   `needs_review`.
+- `pileorder eval` compares the results with a gold file (a CSV with the right answers for some units): accuracy
+  per field, how many of the wrong answers the review sheet catches, tokens and **cost per 1,000 units**. Values
+  are compared by type (text ignoring case, numbers by value, lists as sets); a field that is a node of a tree
+  (`hg-11-7-41`, `Home > Kitchen > Kettles`) is also scored level by level. Reads the manifest, calls no API.
 - `pileorder status` shows unit counts by status, what has been spent so far, the last run with its cost, and
   how many results are not delivered yet.
 - `--dry-run` on `sample` and `run` builds the requests and estimates tokens and cost without an API key.
@@ -180,7 +185,7 @@ pileorder scan   -c job.yaml
 pileorder sample -c job.yaml --n 20    # read out/report.md
 pileorder run    -c job.yaml
 pileorder export -c job.yaml           # out/results.csv, out/results.json
-python score.py                        # compare with the dataset's labels
+pileorder eval   -c job.yaml           # compare with the dataset's labels: out/eval.md
 ```
 
 No key yet? `pileorder sample -c job.yaml --n 20 --dry-run` shows the requests' estimated tokens and cost.
@@ -222,7 +227,7 @@ the guide for them: install with `pipx` or `uv tool`, set the key, `scan → sam
 
 ## Not included yet
 
-Batch API mode, an HTML report with thumbnails, an accuracy check against a gold file, an Anthropic provider:
+Batch API mode, an HTML report with thumbnails, an Anthropic provider:
 `pileorder not-included` keeps the current list.
 
 ## Development

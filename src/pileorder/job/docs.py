@@ -24,6 +24,7 @@ SECTIONS: dict[tuple[str, ...], str] = {
     ("examples",): "examples",
     ("output",): "output",
     ("output", "db"): "outputdb",
+    ("eval",): "eval",
 }
 
 
