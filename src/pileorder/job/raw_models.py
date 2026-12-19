@@ -278,6 +278,38 @@ class RawOutput(_Strict):
         return self
 
 
+HIERARCHY_FIELD_TYPES = {"string", "enum"}  # a level separator splits text
+
+
+class RawEval(_Strict):
+    """`pileorder eval`: compare the results with a gold file (CSV with the right answers)."""
+
+    gold: str  # the CSV file, relative to the config
+    id_column: str = Field("id", min_length=1)  # gold column holding the unit id
+    fields: dict[str, str] = {}  # field -> gold column; empty: every field that has a gold column of its name
+    hierarchy: dict[str, str] = {}  # field -> level separator ("-" for `hg-11-7`, " > " for paths)
+    rename: dict[str, dict[str, str]] = {}  # field -> {gold value: the value the field uses}
+    delimiter: str = Field(",", min_length=1, max_length=1)
+    encoding: str = "utf-8"
+
+    @field_validator("hierarchy")
+    @classmethod
+    def _separators(cls, v: dict[str, str]) -> dict[str, str]:
+        empty = sorted(name for name, sep in v.items() if not sep.strip())
+        if empty:
+            raise ValueError(f"the level separator is empty or blank for: {', '.join(empty)}")
+        return v
+
+    @field_validator("encoding")
+    @classmethod
+    def _encoding(cls, v: str) -> str:
+        try:
+            codecs.lookup(v)
+        except LookupError:
+            raise ValueError(f"unknown encoding '{v}'") from None
+        return v
+
+
 class RawJob(_Strict):
     job: str = Field(min_length=1)
     input: RawInput
@@ -287,6 +319,7 @@ class RawJob(_Strict):
     fields: list[RawField] = Field(min_length=1)
     examples: list[RawExample] = []
     output: RawOutput = RawOutput()
+    eval: RawEval | None = None
     state_dir: str = "./.pileorder"
 
     @model_validator(mode="after")
@@ -321,4 +354,19 @@ class RawJob(_Strict):
             unknown = sorted(set(ex.output) - set(names))
             if unknown:
                 raise ValueError(f"examples[{i}].output has unknown fields: {', '.join(unknown)}")
+        if self.eval is not None:
+            self._eval_fields(by_name)
         return self
+
+    def _eval_fields(self, by_name: dict[str, RawField]) -> None:
+        assert self.eval is not None
+        for key in ("fields", "hierarchy", "rename"):
+            unknown = sorted(set(getattr(self.eval, key)) - set(by_name))
+            if unknown:
+                raise ValueError(f"eval.{key}: not one of the fields: {', '.join(unknown)}")
+        for name in self.eval.hierarchy:
+            if by_name[name].type not in HIERARCHY_FIELD_TYPES:
+                raise ValueError(
+                    f"eval.hierarchy: '{name}' is {by_name[name].type}; levels are for "
+                    f"{', '.join(sorted(HIERARCHY_FIELD_TYPES))} fields"
+                )

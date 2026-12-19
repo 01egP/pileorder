@@ -32,6 +32,7 @@ MODEL_SECTIONS: dict[type[BaseModel], str] = {
     rm.RawExample: "examples",
     rm.RawOutput: "output",
     rm.RawDbOutput: "outputdb",
+    rm.RawEval: "eval",
 }
 
 
@@ -118,6 +119,8 @@ def test_links_inside_the_document_resolve() -> None:
         ((), "input.path_fields: 'size' is not one of the fields", "inputpath_fields"),
         ((), "examples[0].output has unknown fields: size", "examples"),
         ((), "output.db.columns: unknown export columns x", "outputdb"),
+        ((), "eval.fields: not one of the fields: x", "eval"),
+        (("eval", "hierarchy"), "", "eval"),
         ((), "something else", "top-level"),
     ],
 )

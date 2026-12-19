@@ -186,6 +186,37 @@ def export(
         typer.echo(f"{done.removed} units left the pile since the client got them: see removed.csv (nothing deleted).")
 
 
+@app.command("eval")
+def eval_(
+    config: ConfigOption = Path("job.yaml"),
+    gold: Annotated[
+        Path | None, typer.Option("--gold", help="Gold CSV with the right answers; default: eval.gold in the config.")
+    ] = None,
+    id_column: Annotated[
+        str | None, typer.Option("--id-column", help="Gold column with the unit id; default: eval.id_column or id.")
+    ] = None,
+    mode: Annotated[
+        str | None,
+        typer.Option("--mode", help="Score only results of `sample` or of `full` runs; default: whatever is there."),
+    ] = None,
+) -> None:
+    """Compare the results with a gold file: accuracy per field, review sheet, cost per 1,000 units.
+
+    Reads the manifest (no export needed) and calls no API. Writes eval.md and eval_mismatches.csv into
+    the output folder.
+    """
+    if mode is not None and mode not in ("sample", "full"):
+        raise typer.BadParameter("use sample or full", param_hint="--mode")
+    try:
+        with Pipeline.from_config(config) as pipeline:
+            result = pipeline.eval(gold=gold, id_column=id_column, run_mode=mode)
+    except PileorderError as e:
+        raise _fail(e) from None
+    typer.echo(result.summary())
+    typer.echo(f"Report: {result.report_path}")
+    typer.echo(f"Mismatches: {result.mismatches_path} ({result.mismatches})")
+
+
 class _ProgressLine:
     """A one-line progress display on stderr, only when stderr is a terminal."""
 
