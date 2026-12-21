@@ -22,7 +22,7 @@ from pileorder.engine import (
 )
 from pileorder.engine.prompt import build_system_prompt
 from pileorder.env import env_files, load_env_file
-from pileorder.errors import ConfigChanged, ExportError
+from pileorder.errors import ConfigChanged, ConfigError, ExportError
 from pileorder.export import EXPORTERS
 from pileorder.export.db import check_db_target
 from pileorder.export.delivery import (
@@ -35,11 +35,13 @@ from pileorder.export.delivery import (
 )
 from pileorder.interfaces import Exporter, InputAdapter, ModelProvider
 from pileorder.job import JobCompiler
+from pileorder.job.docs import doc_url
 from pileorder.manifest import DeliveryRecord, ManifestStore, RunRecord, Selection
-from pileorder.models import JobSpec, Money, RunPlan, RunResult, ScanReport, Usage
+from pileorder.models import EvalSpec, JobSpec, Money, RunPlan, RunResult, ScanReport, Usage
 from pileorder.providers import PROVIDERS, DryRunProvider, create_provider
 from pileorder.providers.tokens import estimate_note, schema_tokens, text_tokens
 from pileorder.report import RENDERERS, CostEstimator, ReportBuilder
+from pileorder.report.eval import EvalResult, Evaluator
 
 # The composition root imports every registry, so all planned stubs are known (see `not-included`).
 __all__ = ["ADAPTERS", "EXPORTERS", "PROVIDERS", "RENDERERS", "Pipeline"]
@@ -165,6 +167,27 @@ class Pipeline:
         prefix = text_tokens(prompt) + schema_tokens(self.spec.response_schema)
         data = ReportBuilder(self.spec, self.store).build(result, prefix_tokens=prefix)
         return RENDERERS.create("md").render(data, self.spec.output.dir)
+
+    def eval(
+        self, *, gold: Path | None = None, id_column: str | None = None, run_mode: str | None = None
+    ) -> EvalResult:
+        """Score the results in the manifest against a gold file; write `eval.md` and `eval_mismatches.csv`.
+
+        `gold` / `id_column` override the config's `eval` section, or stand in for it when there is none.
+        Calls no API.
+        """
+        spec = self.spec.eval
+        if spec is None:
+            if gold is None:
+                raise ConfigError(
+                    f"no gold file: add an `eval` section to the config or pass --gold\n  See {doc_url('eval')}"
+                )
+            spec = EvalSpec(gold=gold.resolve())
+        if gold is not None:
+            spec = replace(spec, gold=gold.resolve())
+        if id_column is not None:
+            spec = replace(spec, id_column=id_column)
+        return Evaluator(self.spec, spec, self.store, self.costs).evaluate(run_mode)
 
     def export(self, formats: Sequence[str] | None = None) -> list[Path | str]:
         """Write result files from the manifest. Never calls the model; can be repeated any time."""

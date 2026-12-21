@@ -156,6 +156,19 @@ class OutputSpec:
 
 
 @dataclass(frozen=True)
+class EvalSpec:
+    """`pileorder eval`: where the right answers are and how to read them. Not part of `semantic_hash`."""
+
+    gold: Path
+    id_column: str = "id"
+    fields: Mapping[str, str] = field(default_factory=dict)  # field -> gold column; empty: same-named columns
+    hierarchy: Mapping[str, str] = field(default_factory=dict)  # field -> level separator
+    rename: Mapping[str, Mapping[str, str]] = field(default_factory=dict)  # field -> {gold value: field value}
+    delimiter: str = ","
+    encoding: str = "utf-8"
+
+
+@dataclass(frozen=True)
 class Example:
     """A text-only few-shot example: a short hint of the input and the expected fields."""
 
@@ -177,6 +190,7 @@ class JobSpec:
     examples: tuple[Example, ...] = ()
     response_schema: Mapping[str, Any] = field(default_factory=dict)
     semantic_hash: str = ""
+    eval: EvalSpec | None = None  # None: no `eval` section; `pileorder eval --gold` still works
 
     @property
     def model_fields(self) -> tuple[FieldSpec, ...]:

@@ -39,3 +39,8 @@ fields:
 batching:
   chunk_size: 6
   concurrency: 4
+eval:                          # pileorder eval: compare with the dataset's own labels
+  gold: ./labels.csv
+  id_column: file
+  fields: {category: label, for_kids: kids}
+  rename: {category: {Outwear: Outerwear}}   # the dataset's class name -> the category used here

@@ -19,6 +19,7 @@ from pileorder.job.raw_models import (
     DEFAULT_EXTENSIONS,
     RawBatching,
     RawDbOutput,
+    RawEval,
     RawField,
     RawInput,
     RawJob,
@@ -31,6 +32,7 @@ from pileorder.models import (
     CsvSpec,
     DbSpec,
     EnumSpec,
+    EvalSpec,
     Example,
     FieldSpec,
     FieldType,
@@ -103,6 +105,7 @@ class JobCompiler:
             examples=tuple(Example(e.input_hint, MappingProxyType(dict(e.output))) for e in raw.examples),
             response_schema=MappingProxyType(build_response_schema(f for f in fields if f.from_path is None)),
             semantic_hash=semantic_hash(raw, fields),
+            eval=_eval(raw.eval, base),
         )
         return spec
 
@@ -200,6 +203,20 @@ def _db(raw: RawDbOutput | None, base: Path) -> DbSpec | None:
         create_table=raw.create_table,
         batch_size=raw.batch_size,
         max_attempts=raw.max_attempts,
+    )
+
+
+def _eval(raw: RawEval | None, base: Path) -> EvalSpec | None:
+    if raw is None:
+        return None
+    return EvalSpec(
+        gold=_resolve(base, raw.gold),
+        id_column=raw.id_column,
+        fields=MappingProxyType(dict(raw.fields)),
+        hierarchy=MappingProxyType(dict(raw.hierarchy)),
+        rename=MappingProxyType({name: MappingProxyType(dict(m)) for name, m in raw.rename.items()}),
+        delimiter=raw.delimiter,
+        encoding=raw.encoding,
     )
 
 

@@ -2,10 +2,10 @@
 
 How the tool is shaped: layers, sockets, stages and where planned features plug in. Version 0.1 is the
 first public version (images → CSV / JSON); 0.2 adds grouped photos, PDFs, spreadsheet rows, a review sheet
-and a database writer; 0.3 adds client hand-off (deliveries of what changed, `init`, config reference); a Batch
-API mode comes later.
+and a database writer; 0.3 adds client hand-off (deliveries of what changed, `init`, config reference); 0.4 adds
+an accuracy check against a gold file (`eval`); a Batch API mode comes later.
 
-> **Status (version 0.3 built).** This document describes the whole design; what later
+> **Status (version 0.4 built).** This document describes the whole design; what later
 > versions add is marked with the version.
 >
 > - **Built (0.1):** core types (`models/`, `interfaces.py`, `errors.py`), plug registries with planned stubs
@@ -24,6 +24,8 @@ API mode comes later.
 >   schema 2 with migration; `pileorder init` with job templates (`scaffold.py`, `data/templates/`); the config
 >   reference (`docs/CONFIG.md`), linked from config errors; the guide for running a job
 >   (`docs/HANDOVER.md`).
+> - **Built (0.4):** `pileorder eval`, accuracy against a gold file (`report/eval.py`, config section `eval`);
+>   `status --json`, the status as one JSON object with fixed keys (`tests/test_status_json.py`).
 > - **Planned for later versions:** run `pileorder not-included`.
 
 ## 0. Idea: frame first, clay second, face last
@@ -307,6 +309,19 @@ ChunkAction       name: str
   shared system prompt + schema.
 - `ReportBuilder`: collects `ReportData` from the manifest (sample rows streamed, table cut at 100 rows).
 - Renderers: `md` → `report.md` in `output.dir` (0.1), `html` with thumbnails (stub, later).
+- `eval.py` (0.4): `Evaluator` scores the manifest against a gold CSV (`EvalSpec`, compiled from the config's
+  `eval` section, not part of `semantic_hash`; `--gold` / `--id-column` override it or stand in for it). Gold
+  rows are read into memory (a hand-checked set), units are looked up by id. Only `done` units are scored, in
+  the chosen kind of run (`--mode sample|full`, default any); failed and unprocessed ones are counted apart.
+  Values are compared by field type (text and enum trimmed and casefolded, booleans, numbers as `Decimal`, ISO
+  dates, lists as sets); an empty gold cell means the right answer is empty; `rename` maps gold spellings. A
+  field with a level separator (`hierarchy`) is also scored per level k (prefix of k levels equal), and an answer
+  on the right path that stops above the right node (`higher node`) or goes below it (`deeper node`) is told
+  apart from a wrong branch: this is the measure for a field whose value is a node of a large tree. Review
+  score: accuracy among flagged and unflagged units, and the share of wrong units flagged. Cost per 1,000 units
+  from the scored units' recorded tokens (`CostEstimator`). A gold value that does not parse as its field's
+  type stops the command before anything is written; then `eval.md` and `eval_mismatches.csv` go to
+  `output.dir` (temporary name, renamed).
 
 ### `export/`
 - `csv` (lists joined with `; `, `needs_review` column), `json` / `jsonl` (0.1). All exporters stream rows
@@ -338,10 +353,12 @@ ChunkAction       name: str
 ### `app.py`: `Pipeline` facade (composition root)
 `Pipeline.from_config(path)` → compiles `JobSpec`, opens the manifest, picks plugs from registries.
 Methods: `scan()`, `sample(n, seed)`, `run(retry_failed, limit)`, `status()`, `export(formats)`,
-`deliver(formats)`, `redeliver(n)`, `last_run()`, `undelivered()`, `report()`. The CLI calls only these.
+`deliver(formats)`, `redeliver(n)`, `last_run()`, `undelivered()`, `report()`, `eval(gold, id_column, run_mode)`. The CLI calls only these.
 
 ### `cli.py`
-`scan`, `sample`, `run`, `status`, `export` (0.1); `init` (0.3); `eval` (planned, see §7).
+`scan`, `sample`, `run`, `status`, `export` (0.1); `init` (0.3); `eval`, `status --json` (0.4).
+`status --json` keys are a public contract (`pileorder_version`, `counts`, `spent`, `last_run`, `undelivered`;
+costs as decimal strings or `null`): new keys may be added, existing ones are never renamed or removed.
 Maps `PileorderError`s to clean messages and exit codes; never prints a traceback for user errors.
 
 ### `errors.py`
@@ -381,8 +398,9 @@ but not `output`, `concurrency`, input paths.
 | Re-run on new files | `scan` + `run` take only `pending` (0.1); `export --new`, `removed.csv` (0.3) | 0.3 ✓ |
 | Config reference, hand-off guide | `docs/CONFIG.md` (guard test: every key documented), `docs/HANDOVER.md` | 0.3 ✓ |
 | Poison-unit isolation (halving) | `RetryPolicy` retry rounds | 0.1 (built) |
-| Accuracy vs gold file (`eval`) | `report/eval.py` + CLI command | optional, strong for README |
-| Second provider | `providers/anthropic.py` | after 0.3 |
+| Accuracy vs gold file (`eval`), per level for tree values | `report/eval.py` + config `eval` + CLI command | 0.4 ✓ |
+| Machine-readable status (`status --json`) | `cli.py`, keys fixed by `tests/test_status_json.py` | 0.4 ✓ |
+| Second provider | `providers/anthropic.py` | after 0.4 |
 | Batch API (half price) | `providers/batch` + `BatchOrchestrator` reusing worker halves; status `submitted` | later |
 
 ## 8. Stub convention
@@ -392,7 +410,7 @@ A planned plug is **registered** and raises `NotYetAvailable(feature, milestone)
 generated from the same registry, so claims never run ahead of code.
 
 Registries are `plugins.Registry` instances, one per socket (`ADAPTERS`, `PROVIDERS`, `EXPORTERS`,
-`RENDERERS`), plus `FEATURES` for planned options and commands that are not plugs (`eval`, Batch mode). `pileorder not-included` prints the list.
+`RENDERERS`), plus `FEATURES` for planned options and commands that are not plugs (Batch mode). `pileorder not-included` prints the list.
 
 ## 9. Repository layout
 
@@ -405,7 +423,7 @@ pileorder/
     providers/  checks/  report/  report/renderers/  export/
     data/prices.yaml
   tests/                    # mirrors src; fake provider; fixtures with tiny images
-  examples/clothing/        # the demo: CC0 photos, job.yaml, labels, score.py
+  examples/clothing/        # the demo: CC0 photos, job.yaml with an eval section, labels
   examples/invoices/        # synthetic PDF invoices (text, scans, mixed, long)
   examples/products/        # synthetic listing sheet (CSV rows with image links), db export to SQLite
   docs/ARCHITECTURE.md
