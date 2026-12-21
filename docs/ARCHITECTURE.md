@@ -24,7 +24,8 @@ an accuracy check against a gold file (`eval`); a Batch API mode comes later.
 >   schema 2 with migration; `pileorder init` with job templates (`scaffold.py`, `data/templates/`); the config
 >   reference (`docs/CONFIG.md`), linked from config errors; the guide for running a job
 >   (`docs/HANDOVER.md`).
-> - **Built (0.4):** `pileorder eval`, accuracy against a gold file (`report/eval.py`, config section `eval`).
+> - **Built (0.4):** `pileorder eval`, accuracy against a gold file (`report/eval.py`, config section `eval`);
+>   `status --json`, the status as one JSON object with fixed keys (`tests/test_status_json.py`).
 > - **Planned for later versions:** run `pileorder not-included`.
 
 ## 0. Idea: frame first, clay second, face last
@@ -355,7 +356,9 @@ Methods: `scan()`, `sample(n, seed)`, `run(retry_failed, limit)`, `status()`, `e
 `deliver(formats)`, `redeliver(n)`, `last_run()`, `undelivered()`, `report()`, `eval(gold, id_column, run_mode)`. The CLI calls only these.
 
 ### `cli.py`
-`scan`, `sample`, `run`, `status`, `export` (0.1); `init` (0.3); `eval` (0.4).
+`scan`, `sample`, `run`, `status`, `export` (0.1); `init` (0.3); `eval`, `status --json` (0.4).
+`status --json` keys are a public contract (`pileorder_version`, `counts`, `spent`, `last_run`, `undelivered`;
+costs as decimal strings or `null`): new keys may be added, existing ones are never renamed or removed.
 Maps `PileorderError`s to clean messages and exit codes; never prints a traceback for user errors.
 
 ### `errors.py`
@@ -396,6 +399,7 @@ but not `output`, `concurrency`, input paths.
 | Config reference, hand-off guide | `docs/CONFIG.md` (guard test: every key documented), `docs/HANDOVER.md` | 0.3 ✓ |
 | Poison-unit isolation (halving) | `RetryPolicy` retry rounds | 0.1 (built) |
 | Accuracy vs gold file (`eval`), per level for tree values | `report/eval.py` + config `eval` + CLI command | 0.4 ✓ |
+| Machine-readable status (`status --json`) | `cli.py`, keys fixed by `tests/test_status_json.py` | 0.4 ✓ |
 | Second provider | `providers/anthropic.py` | after 0.3 |
 | Batch API (half price) | `providers/batch` + `BatchOrchestrator` reusing worker halves; status `submitted` | later |
 

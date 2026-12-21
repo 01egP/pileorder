@@ -109,7 +109,8 @@ The dry-run estimate for this job was 23,429 input tokens before any call; the r
   are compared by type (text ignoring case, numbers by value, lists as sets); a field that is a node of a tree
   (`hg-11-7-41`, `Home > Kitchen > Kettles`) is also scored level by level. Reads the manifest, calls no API.
 - `pileorder status` shows unit counts by status, what has been spent so far, the last run with its cost, and
-  how many results are not delivered yet.
+  how many results are not delivered yet. `status --json` prints the same as one JSON object for scripts and
+  schedulers (cron, n8n); costs are decimal strings in USD, `null` when the model has no known price.
 - `--dry-run` on `sample` and `run` builds the requests and estimates tokens and cost without an API key.
   Images are counted with each model's documented scheme; an unknown model gets a rough, high estimate.
   The sample measures the real numbers.
