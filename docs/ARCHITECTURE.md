@@ -5,7 +5,7 @@ first public version (images → CSV / JSON); 0.2 adds grouped photos, PDFs, spr
 and a database writer; 0.3 adds client hand-off (deliveries of what changed, `init`, config reference); 0.4 adds
 an accuracy check against a gold file (`eval`); a Batch API mode comes later.
 
-> **Status (version 0.3 built, `eval` added for 0.4).** This document describes the whole design; what later
+> **Status (version 0.4 built).** This document describes the whole design; what later
 > versions add is marked with the version.
 >
 > - **Built (0.1):** core types (`models/`, `interfaces.py`, `errors.py`), plug registries with planned stubs
@@ -400,7 +400,7 @@ but not `output`, `concurrency`, input paths.
 | Poison-unit isolation (halving) | `RetryPolicy` retry rounds | 0.1 (built) |
 | Accuracy vs gold file (`eval`), per level for tree values | `report/eval.py` + config `eval` + CLI command | 0.4 ✓ |
 | Machine-readable status (`status --json`) | `cli.py`, keys fixed by `tests/test_status_json.py` | 0.4 ✓ |
-| Second provider | `providers/anthropic.py` | after 0.3 |
+| Second provider | `providers/anthropic.py` | after 0.4 |
 | Batch API (half price) | `providers/batch` + `BatchOrchestrator` reusing worker halves; status `submitted` | later |
 
 ## 8. Stub convention

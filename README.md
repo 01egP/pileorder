@@ -7,8 +7,9 @@ or at a CSV sheet, describe the fields you want in a YAML config (a title, a cat
 attributes, tags, values read off a document) and get back one checked row per item, as CSV, JSON or rows in your
 database. Each job is a config, not new code.
 
-> **Status: 0.3.** Images, PDF documents and spreadsheet rows in; CSV, JSON, a review sheet and SQLite or
-> Postgres out; deliveries of only what changed, for a job that is re-run on new files. This README lists only what works today; `pileorder not-included` lists what does not yet.
+> **Status: 0.4.** Images, PDF documents and spreadsheet rows in; CSV, JSON, a review sheet and SQLite or
+> Postgres out; deliveries of only what changed, for a job that is re-run on new files; accuracy against a gold
+> file (`eval`) and the status as JSON for scripts (`status --json`). This README lists only what works today; `pileorder not-included` lists what does not yet.
 > The design is in [docs/ARCHITECTURE.md](https://github.com/01egP/pileorder/blob/main/docs/ARCHITECTURE.md).
 
 ## How it works
