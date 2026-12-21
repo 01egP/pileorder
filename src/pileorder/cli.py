@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import shlex
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 
@@ -14,6 +15,8 @@ from pileorder import __version__
 from pileorder.app import Pipeline
 from pileorder.engine import DEFAULT_SEED, Progress
 from pileorder.errors import PileorderError
+from pileorder.manifest import DeliveryRecord, RunRecord
+from pileorder.models import Money, Usage
 from pileorder.plugins import planned_features
 from pileorder.scaffold import DEFAULT_TEMPLATE, TEMPLATES, init_job
 
@@ -43,8 +46,13 @@ def scan(config: ConfigOption = Path("job.yaml")) -> None:
 
 
 @app.command()
-def status(config: ConfigOption = Path("job.yaml")) -> None:
-    """Show unit counts by status."""
+def status(
+    config: ConfigOption = Path("job.yaml"),
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print one JSON object instead of text, for scripts and schedulers.")
+    ] = False,
+) -> None:
+    """Show unit counts by status, what has been spent, the last run and what is not delivered yet."""
     try:
         with Pipeline.from_config(config) as pipeline:
             counts = pipeline.status()
@@ -54,6 +62,10 @@ def status(config: ConfigOption = Path("job.yaml")) -> None:
             last_delivery = pipeline.last_delivery()
     except PileorderError as e:
         raise _fail(e) from None
+    if as_json:
+        doc = _status_json(counts, usage, cost, last_run, results, removed, last_delivery)
+        typer.echo(json.dumps(doc, indent=2))
+        return
     duplicates = counts.pop("duplicates")
     typer.echo("  ".join(f"{k}: {v}" for k, v in counts.items() if v or k in ("pending", "done", "failed")))
     typer.echo(f"duplicates (processed once): {duplicates}")
@@ -71,6 +83,54 @@ def status(config: ConfigOption = Path("job.yaml")) -> None:
     gone = f", {removed} gone from the pile" if removed else ""
     hint = " (pileorder export --new)" if results or removed else ""
     typer.echo(f"not delivered yet{since}: {results} results{gone}{hint}")
+
+
+def _usd(money: Money | None) -> str | None:
+    """Exact decimal string (never a float, never exponent notation); None when the price is unknown."""
+    return None if money is None else format(money.amount, "f")
+
+
+def _status_json(
+    counts: dict[str, int],
+    usage: Usage,
+    cost: Money | None,
+    last_run: tuple[RunRecord, Money | None] | None,
+    results: int,
+    removed: int,
+    last_delivery: DeliveryRecord | None,
+) -> dict[str, Any]:
+    """`status --json`. The keys are a public contract (tests/test_status_json.py): add keys, never rename them."""
+    run_doc = None
+    if last_run is not None:
+        run, run_cost = last_run
+        run_doc = {
+            "id": run.id,
+            "mode": run.mode,
+            "started_at": run.started_at,
+            "finished_at": run.finished_at,
+            "done": run.done,
+            "failed": run.failed,
+            "needs_review": run.needs_review,
+            "input_tokens": run.input_tokens,
+            "output_tokens": run.output_tokens,
+            "cost_usd": _usd(run_cost),
+        }
+    return {
+        "pileorder_version": __version__,
+        "counts": counts,
+        "spent": {
+            "input_tokens": usage.input_tokens,
+            "output_tokens": usage.output_tokens,
+            "cost_usd": _usd(cost),
+            "prices_as_of": cost.prices_as_of if cost else None,
+        },
+        "last_run": run_doc,
+        "undelivered": {
+            "results": results,
+            "removed": removed,
+            "since_delivery": last_delivery.id if last_delivery else None,
+        },
+    }
 
 
 DryRunOption = Annotated[
