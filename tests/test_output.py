@@ -102,7 +102,7 @@ def test_export_of_an_empty_manifest_writes_headers_only(pipeline):
 def test_export_db_without_a_target_fails_before_writing(pipeline):
     from pileorder.errors import ConfigError
 
-    with pytest.raises(ConfigError, match="output.db"):
+    with pytest.raises(ConfigError, match=r"output\.db"):
         pipeline.export(["csv", "db"])
     assert not (pipeline.spec.output.dir / "results.csv").exists()
 

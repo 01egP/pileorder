@@ -154,10 +154,10 @@ class RawModel(_Strict):
 
 
 class RawBatching(_Strict):
-    chunk_size: int = Field(6, ge=1, le=100)
-    concurrency: int = Field(4, ge=1, le=64)
-    max_attempts: int = Field(3, ge=1, le=10)
-    max_images_per_request: int = Field(12, ge=1)
+    chunk_size: int = Field(default=6, ge=1, le=100)
+    concurrency: int = Field(default=4, ge=1, le=64)
+    max_attempts: int = Field(default=3, ge=1, le=10)
+    max_images_per_request: int = Field(default=12, ge=1)
     mode: Literal["realtime", "batch"] = "realtime"
 
 

@@ -240,7 +240,11 @@ Requires [uv](https://docs.astral.sh/uv/). The Postgres tests need a database; t
 uv sync
 uv run pytest            # fast tests, no API key
 uv run pytest -m slow    # scale test, about a minute and a half
+uv run ruff check .      # linter
+uv run pyright           # types
 ```
+
+CI runs the linter, the type check and the fast tests on every pull request.
 
 For the Postgres tests, set the `PILEORDER_PG_*` variables in `.env` (names in `.env.example`), start the
 container with `docker compose up -d` and point `PILEORDER_TEST_PG_URL` at it. Without it those tests are skipped.

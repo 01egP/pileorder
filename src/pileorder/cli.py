@@ -202,7 +202,9 @@ def export(
     config: ConfigOption = Path("job.yaml"),
     formats: Annotated[
         list[str] | None,
-        typer.Option("--format", "-f", help="csv, json, jsonl, review, db (comma-separated or repeated); default: the config."),
+        typer.Option(
+            "--format", "-f", help="csv, json, jsonl, review, db (comma-separated or repeated); default: the config."
+        ),
     ] = None,
     new: Annotated[
         bool,
@@ -241,7 +243,7 @@ def export(
     verb = "Rewrote" if done.rebuilt else "Wrote"
     typer.echo(f"{verb} delivery {done.id}: {done.units} results, {done.removed} removed -> {done.dir}")
     for path in done.outputs:
-        typer.echo(f"  {path.name if hasattr(path, 'name') else path}")
+        typer.echo(f"  {path.name if isinstance(path, Path) else path}")
     if done.removed:
         typer.echo(f"{done.removed} units left the pile since the client got them: see removed.csv (nothing deleted).")
 

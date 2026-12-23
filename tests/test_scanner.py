@@ -150,7 +150,7 @@ def test_planned_plugs_fail_fast_at_load(write_config, old, new, milestone):
 
 
 def test_db_format_without_settings_fails_fast(write_config):
-    with pytest.raises(ConfigError, match="output.db"):
+    with pytest.raises(ConfigError, match=r"output\.db"):
         Pipeline.from_config(write_config(BASE_CONFIG + "output:\n  formats: [csv, db]\n"))
 
 

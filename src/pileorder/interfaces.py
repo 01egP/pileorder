@@ -9,10 +9,11 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
+from pileorder.manifest.store import ALL, Selection
 from pileorder.models import (
+    CheckFailure,
     ChunkContext,
     ChunkRequest,
-    CheckFailure,
     FieldSpec,
     InputSpec,
     JobSpec,
@@ -23,8 +24,6 @@ from pileorder.models import (
     Unit,
     UnitPayload,
 )
-
-from pileorder.manifest.store import ALL, Selection
 
 if TYPE_CHECKING:
     from pileorder.manifest.store import ManifestStore
@@ -50,7 +49,9 @@ class InputAdapter(Protocol):
 @runtime_checkable
 class ModelProvider(Protocol):
     name: str
-    capabilities: Mapping[str, bool]  # vision, strict_schema, batch
+
+    @property
+    def capabilities(self) -> Mapping[str, bool]: ...  # vision, strict_schema, batch
 
     async def send(self, request: ChunkRequest) -> ProviderResponse: ...
 

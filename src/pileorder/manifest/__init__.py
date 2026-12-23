@@ -1,9 +1,9 @@
 """SQLite manifest: the only state of a job."""
 
 from pileorder.manifest.store import (
+    ALL,
     MISSING_FROM_RESPONSE,
     MISSING_REASON,
-    ALL,
     Candidate,
     DeliveryDraft,
     DeliveryRecord,

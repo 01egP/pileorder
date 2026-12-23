@@ -28,7 +28,9 @@ class RunPlanner:
         picked.sort(key=lambda c: c.id)
         return RunPlan(RunMode.SAMPLE, self.cut(picked), seed=seed, limit=n)
 
-    def full(self, config_hash: str, *, retry_failed: bool = False, force: bool = False, limit: int | None = None) -> RunPlan:
+    def full(
+        self, config_hash: str, *, retry_failed: bool = False, force: bool = False, limit: int | None = None
+    ) -> RunPlan:
         candidates = self.store.full_candidates(config_hash, retry_failed=retry_failed, force=force)
         if limit is not None:
             candidates = candidates[:limit]

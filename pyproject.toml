@@ -41,7 +41,12 @@ Architecture = "https://github.com/01egP/pileorder/blob/main/docs/ARCHITECTURE.m
 pileorder = "pileorder.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "psycopg[binary]>=3.2"]
+dev = [
+    "pytest>=8",
+    "psycopg[binary]>=3.2",
+    "ruff>=0.17.8",
+    "pyright>=1.1.414",
+]
 
 [build-system]
 requires = ["hatchling>=1.26"]
@@ -60,3 +65,26 @@ packages = ["src/pileorder"]
 testpaths = ["tests"]
 addopts = "-q -m 'not slow'"
 markers = ["slow: scale tests, about a minute (run with `-m slow`)"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "BLE", "RUF"]
+ignore = [
+    "RUF001", "RUF002", "RUF003",  # the multiplication sign in comments and texts is intended
+    "C420",  # a dict comprehension is clearer than dict.fromkeys, which shares one value between keys
+    "SIM105",  # try / except / pass with a comment reads better here than contextlib.suppress
+    "SIM300",  # `EXPECTED <= names` on sets reads better than the reversed form
+    "UP042",  # (str, Enum) to StrEnum changes what str() returns
+]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["pileorder.models.chunk.Usage", "pileorder.models.Usage"]  # a frozen dataclass
+
+[tool.pyright]
+include = ["src"]
+pythonVersion = "3.11"
+typeCheckingMode = "standard"
+venvPath = "."
+venv = ".venv"

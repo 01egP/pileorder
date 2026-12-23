@@ -49,7 +49,10 @@ def render_markdown(data: ReportData) -> str:
         )
     lines += ["", "## Cost", "", f"- Prices: {data.price_note}"]
     if data.cost is not None:
-        lines += [f"- This sample: {format_money(data.cost)}", f"- Per unit (measured): {format_money(data.cost_per_unit)}"]
+        lines += [
+            f"- This sample: {format_money(data.cost)}",
+            f"- Per unit (measured): {format_money(data.cost_per_unit)}",
+        ]
     lines += ["", "## Projection for the full run", ""]
     if data.pending_units == 0:
         lines.append("- Nothing left to process: the sample covered every unit.")

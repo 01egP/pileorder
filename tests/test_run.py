@@ -193,7 +193,7 @@ def test_resume_after_a_crash_processes_nothing_twice(make_pipeline, ids):
     resumed = FakeProvider()
     result = p.run(provider=resumed)
     assert result.done == 6
-    assert set(_sent(resumed)) == set(ids) - set(i for c in crashing.calls[:2] for i in c)
+    assert set(_sent(resumed)) == set(ids) - {i for c in crashing.calls[:2] for i in c}
     assert lost <= set(_sent(resumed))
     assert all(p.store.item(i).attempts == 1 for i in ids)
 
