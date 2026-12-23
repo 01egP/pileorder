@@ -185,7 +185,7 @@ class _BatchWriter:
         if self.conn is not None:
             try:
                 self.conn.close()
-            except Exception:  # a broken connection may fail to close; nothing is left to save
+            except Exception:  # noqa: BLE001 - a broken connection may fail to close; nothing is left to save
                 pass
             self.conn = None
 
@@ -256,7 +256,7 @@ class _BatchWriter:
             return
         try:
             self.conn.rollback()
-        except Exception:  # the connection is gone; the transaction went with it
+        except Exception:  # noqa: BLE001 - the connection is gone; the transaction went with it
             self._close()
 
 

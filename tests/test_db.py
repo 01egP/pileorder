@@ -232,7 +232,7 @@ def test_url_comes_from_the_environment_by_default(run_pipeline, job_dir, monkey
 def test_missing_url_names_the_variable_before_writing_files(run_pipeline, monkeypatch):
     monkeypatch.delenv("CLIENT_DB", raising=False)
     p = run_pipeline("url_env: CLIENT_DB\ntable: products")
-    with pytest.raises(ConfigError, match="set CLIENT_DB in .env"):
+    with pytest.raises(ConfigError, match=r"set CLIENT_DB in \.env"):
         p.export(["csv", "db"])
     assert not (p.spec.output.dir / "results.csv").exists()
 

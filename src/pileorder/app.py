@@ -230,7 +230,7 @@ class Pipeline:
             last = self.store.last_delivery()
             hint = f"the last one is {last.id}" if last else "there are none yet (pileorder export --new)"
             raise ExportError(f"no delivery {delivery_id}: {hint}")
-        names, exporters = self._exporters(formats or record.formats)
+        _, exporters = self._exporters(formats or record.formats)
         final = deliveries_root(self.spec) / folder_name(record.id, record.created_at)
         if final.exists():
             raise ExportError(f"{final} exists; delete it to write delivery {record.id} again")

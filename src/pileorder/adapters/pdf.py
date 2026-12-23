@@ -7,8 +7,8 @@ What goes to the model, page by page (`pdf.mode`):
 - `auto`: the page's text when it has a text layer (at least `min_text_chars` non-space characters),
   otherwise the page rendered as an image (a scan);
 - `text`: text only, never images; `image`: every page as an image (layout matters: tables, forms).
-Each page starts with a "Page N:" line (N is the page number in the document); text pages in a row go as one part. Text above `max_text_chars` per
-unit is cut, with a note to the model.
+Each page starts with a "Page N:" line (N is the page number in the document); text pages in a row go as one part.
+Text above `max_text_chars` per unit is cut, with a note to the model.
 
 PDFium is not thread-safe, and `load` runs in worker threads: every call into it holds one process-wide lock.
 """
@@ -216,7 +216,8 @@ def _render(page: pdfium.PdfPage, max_side: int) -> ImagePart:
     """Fit the page into `max_side` pixels (points are 1/72 inch), white background, JPEG."""
     width, height = page.get_size()
     scale = min(MAX_RENDER_SCALE, max_side / max(width, height, 1.0))
-    bitmap = page.render(scale=scale)
+    # pypdfium2 documents `scale` as a float, but its default makes the type look like int.
+    bitmap = page.render(scale=scale)  # pyright: ignore[reportArgumentType]
     try:
         img = bitmap.to_pil()
         if img.mode != "RGB":

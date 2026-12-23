@@ -268,7 +268,9 @@ class Evaluator:
         if self.ev.fields:
             missing = sorted(c for c in self.ev.fields.values() if c not in header)
             if missing:
-                raise _error(f"gold file {self.ev.gold} has no column(s) {', '.join(missing)} (columns: {_cols(header)})")
+                raise _error(
+                    f"gold file {self.ev.gold} has no column(s) {', '.join(missing)} (columns: {_cols(header)})"
+                )
             pairs = list(self.ev.fields.items())
         else:
             pairs = [(f.name, f.name) for f in self.spec.fields if f.name in header and f.name != self.ev.id_column]
@@ -506,7 +508,8 @@ def _levels_inline(f: FieldScore) -> str:
     if f.separator is None or not f.level_total:
         return ""
     parts = [
-        f"L{k} {right / total:.0%}" for k, (right, total) in enumerate(zip(f.level_correct, f.level_total, strict=True), 1)
+        f"L{k} {right / total:.0%}"
+        for k, (right, total) in enumerate(zip(f.level_correct, f.level_total, strict=True), 1)
     ]
     return f"; by level {', '.join(parts)}; higher node {f.higher}, deeper {f.deeper}"
 

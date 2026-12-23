@@ -8,7 +8,8 @@ costs, checked 2026-12-01). Requests are sent without `detail`, so the model's `
 - tile models: base tokens + tile tokens per 512-px tile after fitting 2048 px and a 768-px short side.
 
 Models missing from the guide may have a scheme measured on live runs. A model with neither gets the
-most expensive current patch multiplier and the estimate is marked rough. Reasoning tokens are not estimated: the sample measures them.
+most expensive current patch multiplier and the estimate is marked rough.
+Reasoning tokens are not estimated: the sample measures them.
 """
 
 from __future__ import annotations
@@ -55,10 +56,10 @@ class TileScheme:
 
     def tokens(self, w: int, h: int) -> int:
         scale = min(1.0, 2048 / max(w, h))  # fit into 2048 × 2048
-        w, h = w * scale, h * scale
-        scale = min(1.0, 768 / min(w, h))  # shortest side to 768
-        w, h = w * scale, h * scale
-        return self.base + self.tile * math.ceil(w / 512) * math.ceil(h / 512)
+        width, height = w * scale, h * scale
+        scale = min(1.0, 768 / min(width, height))  # shortest side to 768
+        width, height = width * scale, height * scale
+        return self.base + self.tile * math.ceil(width / 512) * math.ceil(height / 512)
 
 
 ImageScheme = PatchScheme | TileScheme

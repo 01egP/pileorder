@@ -11,10 +11,10 @@ import pytest
 from pydantic import BaseModel
 
 from pileorder.adapters import ADAPTERS
+from pileorder.errors import ConfigError
 from pileorder.job import raw_models as rm
 from pileorder.job.docs import CONFIG_DOC_URL, SECTIONS, section_for
 from pileorder.job.loader import load_raw
-from pileorder.errors import ConfigError
 
 DOC = Path(__file__).resolve().parents[1] / "docs" / "CONFIG.md"
 

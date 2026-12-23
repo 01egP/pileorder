@@ -209,11 +209,10 @@ def test_a_failed_write_marks_nothing_and_leaves_no_folder(pipeline, monkeypatch
 def test_a_run_writing_meanwhile_makes_the_delivery_roll_back(pipeline):
     pipeline.run(provider=FakeProvider())
     other = sqlite3.connect(pipeline.store.path)
-    with pytest.raises(ManifestError, match="changed while exporting"):
-        with pipeline.store.delivery(["csv"]) as draft:
-            assert draft.units == 7
-            other.execute("UPDATE items SET updated_at = 'now' WHERE id = 'p0.png'")
-            other.commit()
+    with pytest.raises(ManifestError, match="changed while exporting"), pipeline.store.delivery(["csv"]) as draft:
+        assert draft.units == 7
+        other.execute("UPDATE items SET updated_at = 'now' WHERE id = 'p0.png'")
+        other.commit()
     other.close()
     assert pipeline.undelivered() == (7, 0)
     assert pipeline.last_delivery() is None
@@ -399,7 +398,10 @@ def test_a_duplicate_found_later_is_delivered_with_its_copied_result(pipeline, j
 
 
 def test_db_delivery_writes_only_the_new_rows(write_config, images, job_dir):
-    config = CONFIG.replace("formats: [csv, review]", "formats: [csv, db]\n  db:\n    url: sqlite:///out/results.db\n    table: products")
+    config = CONFIG.replace(
+        "formats: [csv, review]",
+        "formats: [csv, db]\n  db:\n    url: sqlite:///out/results.db\n    table: products",
+    )
     with Pipeline.from_config(write_config(config)) as p:
         p.scan()
         p.run(provider=FakeProvider())
